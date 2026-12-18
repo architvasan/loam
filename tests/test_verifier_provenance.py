@@ -22,6 +22,9 @@ CHECK = {
     'property_matches_objective': True,
     'regime': 'cases like ours',
     'regime_includes_use_case': True,
+    # Listed coverage, so the band is derived rather than taken on the agent's word. A check
+    # without this can no longer reach `corroborated`; see the capping tests at the end.
+    'regime_cases': ['ours', 'another', 'a third'],
     'n': 100,
     'statistic': 'spearman',
     'value': 0.8,
@@ -32,6 +35,7 @@ CHECK = {
 
 
 def band(*checks, min_n=30, **verifier):
+    verifier.setdefault('use_case', 'ours')
     return provenance.assess('v', {'measures': 'x', 'checks': list(checks), **verifier}, min_n)
 
 
@@ -66,7 +70,10 @@ def test_a_check_of_a_different_property_cannot_corroborate_however_strong():
 
 
 def test_a_check_outside_our_regime_cannot_corroborate():
-    out = band({**CHECK, 'regime_includes_use_case': False, 'regime': 'natural complexes'})
+    # Out-of-regime is now expressed by the case list, which is the evidence, rather than
+    # by the boolean, which is only the claim.
+    out = band({**CHECK, 'regime_includes_use_case': False, 'regime': 'natural complexes',
+                'regime_cases': ['natural_complex_1', 'natural_complex_2']})
 
     assert out['band'] == 'corroborated_elsewhere'
     assert 'excludes our use case' in out['basis'][0]
@@ -169,3 +176,59 @@ def test_every_shipped_check_records_a_citation():
         for name, verifier in doc['verifiers'].items():
             for i, check in enumerate(verifier.get('checks', [])):
                 assert check['citation'].strip(), f'{filename}:{name} check[{i}] has no citation'
+
+
+# --- warrant is a property of the metric AND the case, not of the metric ----------------------
+
+def test_coverage_asserted_without_a_case_list_cannot_reach_a_reward():
+    """The field an agent being graded could previously just assert.
+
+    Dropping `regime_cases` leaves 'our regime' as the claim of the party being graded. The
+    check is still good evidence -- it simply may not promote the metric to the one band that
+    permits a reward.
+    """
+    out = band({k: v for k, v in CHECK.items() if k != 'regime_cases'})
+
+    assert out['band'] == 'corroborated_elsewhere'
+    assert provenance.ROLE[out['band']] != 'reward_or_veto'
+    assert 'asserted, not listed' in out['capped']
+
+
+def test_coverage_is_derived_from_the_case_list_not_taken_on_trust():
+    """A check whose case list excludes our case is off-point however it labels itself."""
+    out = band({**CHECK, 'regime_cases': ['something', 'else']}, use_case='ours')
+
+    assert out['band'] == 'corroborated_elsewhere'
+    assert any('excludes our use case' in b for b in out['basis'])
+
+
+def test_a_listed_case_set_supersedes_the_asserted_boolean():
+    """The list is the evidence; the boolean is only the claim.
+
+    One published check gets reused across many use cases, so a single boolean cannot be right
+    for all of them. A mismatch is correct reuse, not a contradiction to punish.
+    """
+    out = band({**CHECK, 'regime_includes_use_case': False}, use_case='ours')
+
+    assert out['band'] == 'corroborated'
+    assert out['derived_coverage'] == ["check[0] covers 'ours': True"]
+
+
+def test_the_same_metric_can_hold_different_bands_for_different_cases():
+    """The user objection that forced this change: a reward that works for one target and fails
+    for the next. One verifier record, two use cases, two bands -- which is only expressible
+    because coverage is now indexed by case."""
+    check = {**CHECK, 'regime_cases': ['EGFR_denovo']}
+
+    assert band(check, use_case='EGFR_denovo')['band'] == 'corroborated'
+    assert band(check, use_case='KRAS_switchI')['band'] == 'corroborated_elsewhere'
+
+
+def test_the_control_still_passes_with_listed_coverage():
+    """A gate that can no longer pass anything would be a regression, not a tightening."""
+    control = json.loads((SKILL / 'examples' / 'warranted-control.json').read_text())
+    v = control['verifiers']['experimental_ddg_replicate']
+    out = provenance.assess('experimental_ddg_replicate', v, 30)
+
+    assert out['band'] == 'corroborated'
+    assert 'capped' not in out

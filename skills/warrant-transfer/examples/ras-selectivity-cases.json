@@ -1,0 +1,96 @@
+{
+  "_what": "Published RAS binders whose epitope AND whose observed paralog-selectivity outcome are both on record. The verifier whose warrant is under test is any SELECTIVITY predictor; `outcome` is the ground truth it has to track. Every case is a real, characterised binder -- nothing here is invented.",
+  "_epitope_provenance": "Epitope residue ranges are KRAS4B numbering. K13/K19 and NS1 ranges are the secondary-structure elements named in their papers (alpha3 + loop7 + alpha4; alpha4 + beta6 + alpha5), mapped to canonical element boundaries. K27 and the Kapp pan-RAS DARPin are annotated only as 'switch I and switch II', so both are given the canonical switch I (25-40) and switch II (57-75). These are element-level, not contact-level: a contact map from each structure would be sharper and is the right upgrade. Treat the ranges as the resolution of the published annotation.",
+  "near": {
+    "epitope_overlap": 0.6,
+    "_epitope_overlap_rationale": "0.60 Jaccard distance = the two epitopes share at least 40% of their combined residues, i.e. they engage the same surface. Set from that principle BEFORE running the comparison, not tuned to the result."
+  },
+  "targets": {
+    "KRAS4B": {
+      "sequence": "MTEYKLVVVGAGGVGKSALTIQLIQNHFVDEYDPTIEDSYRKQVVIDGETCLLDILDTAGQEEYSAMRDQYMRTGEGFLCVFAINNTKSFEDIHHYREQIKRVKDSEDVPMVLVGNKCDLPSRTVDTKQAQDLARSYGIPFIETSAKTRQGVDDAFYTLVREIRKHKEKMSKDGKKKKKKSKTKCVIM",
+      "family": "RAS GTPase",
+      "uniprot": "P01116-2"
+    }
+  },
+  "cases": [
+    {
+      "id": "K27_switch",
+      "target": "KRAS4B",
+      "epitope": [
+        "25-40",
+        "57-75"
+      ],
+      "modality": "DARPin",
+      "assay": "ITC_SPR_affinity",
+      "outcome": "pan_ras",
+      "citation": "Guillard et al. 2017 Nat Commun 8:16111",
+      "note": "Kd 3.9 nM on KRAS-GDP; near-identical Kd on G12C/G12D/G12V and on NRAS WT and G12D. Nucleotide-state selective (Kd >> 1 uM on the GTP-gamma-S form), NOT paralog selective."
+    },
+    {
+      "id": "KappDARPin_switch",
+      "target": "KRAS4B",
+      "epitope": [
+        "25-40",
+        "57-75"
+      ],
+      "modality": "DARPin",
+      "assay": "ITC_SPR_affinity",
+      "outcome": "pan_ras",
+      "citation": "Kapp et al. 2025, pan-RAS DARPin",
+      "note": "Low-nM, nucleotide-INDEPENDENT binding at switch I/II; pan-RAS by design."
+    },
+    {
+      "id": "K13_allosteric",
+      "target": "KRAS4B",
+      "epitope": [
+        "87-104",
+        "105-110",
+        "127-137"
+      ],
+      "modality": "DARPin",
+      "assay": "ITC_SPR_affinity",
+      "outcome": "kras_selective",
+      "citation": "Guillard et al. 2017 Nat Commun 8:16111; PDB 6H46",
+      "note": "Allosteric site at helix alpha3 / loop7 / helix alpha4, described as encompassing the region around the KRAS-specific residue His95. Selectivity driven by H95 contacting DARPin W35/W37; H95Q or H95L abolishes binding."
+    },
+    {
+      "id": "K19_allosteric",
+      "target": "KRAS4B",
+      "epitope": [
+        "87-104",
+        "105-110",
+        "127-137"
+      ],
+      "modality": "DARPin",
+      "assay": "ITC_SPR_affinity",
+      "outcome": "kras_selective",
+      "citation": "Guillard et al. 2017 Nat Commun 8:16111; PDB 6H47",
+      "note": "Same allosteric site and same H95 dependence as K13."
+    },
+    {
+      "id": "NS1_monobody",
+      "target": "KRAS4B",
+      "epitope": [
+        "127-137",
+        "141-143",
+        "152-166"
+      ],
+      "modality": "monobody",
+      "assay": "cell_pulldown_inhibition",
+      "outcome": "hras_kras_not_nras",
+      "citation": "Spencer-Smith et al. 2017 Nat Chem Biol 13:62-68",
+      "note": "alpha4-beta6-alpha5 interface; blocks RAS dimerisation/nanoclustering. HRAS low nM, KRAS slightly weaker, NO detectable NRAS binding. D132 contacts NS1."
+    },
+    {
+      "id": "campaign_switchI_denovo",
+      "target": "KRAS4B",
+      "epitope": [
+        "25-40"
+      ],
+      "modality": "de_novo_miniprotein",
+      "assay": "cofold_interface_confidence",
+      "outcome": null,
+      "note": "THE PROSPECTIVE CASE -- our own campaign's intended epitope. No outcome on record, which is the point: it is what transfer has to be decided for."
+    }
+  ]
+}

@@ -46,7 +46,7 @@ accessible**, in an exposed patch with T87/E91/H94 (32/52/37%). So potency and s
 different places on this protein but within reach of one binder -- and the campaign's own
 constraints already mandated 65-150 aa binders while the rounds designed 40-90 aa.
 
-### The per-contrast rule changes the answer: no compact patch is dual-selective
+### The per-contrast rule changes the answer: one determinant, not two
 
 Pooling divergence across counter-targets hides the decisive constraint. Checked against each
 paralog *alone*, with the bar at >=2 divergent and >=1 non-conservative:
@@ -61,15 +61,45 @@ paralog *alone*, with the bar at >=2 divergent and >=1 non-conservative:
 
 Only two patches clear it, and the structure says what they cost. Minimum heavy-atom distances in
 6XI7 chain A: **95-121 = 20.0 A, 95-122 = 22.5 A, 95-165 = 21.9 A** (121-122 are sequential
-neighbours at 1.33 A). The two dual-selective patches are therefore not patches at all --
-
-> **Dual-paralog selectivity on the KRAS4B G-domain requires a binder whose epitope spans
-> ~20 A or more.** No compact surface patch achieves it. The alternatives are to accept H95
-> alone under a 1-divergent bar, or to claim selectivity over one paralog only and say which.
-
-That is a constraint on binder *size and interface geometry*, derived from one alignment and one
+neighbours at 1.33 A). Both of the clearing patches are therefore spread rather than compact,
+which constrains binder *size and interface geometry* -- derived from one alignment and one
 structure, and available before a single design is generated. The campaign instead designed 40-90
 aa binders against a 100%-identical epitope for five rounds.
+
+#### CORRECTED: the ~20 A claim, and the bar behind it
+
+An earlier pass of this analysis concluded from the table above:
+
+> ~~Dual-paralog selectivity on the KRAS4B G-domain requires a binder whose epitope spans
+> ~20 A or more. No compact surface patch achieves it.~~
+
+**That is wrong twice over, and the retrospective check against published binders is what
+caught it.**
+
+First, the candidate set was incomplete. Patches had been drawn only from `{95, 121, 122, 165}`,
+the positions non-conservative against *both* paralogs pooled. Q131 -- non-conservative against
+NRAS, and **10.7 A** from H95, with H95 to A134 only **5.4 A** -- was never tested. The
+alpha3/alpha4 face around H95 is compact, and it is exactly where the only experimentally
+validated KRAS-selective binders (DARPins K13 and K19, PDB 6H46/6H47) actually bind.
+
+Second, and more seriously, the bar itself is unjustified. A compact `95 + 131` patch scores
+1/1 against HRAS and so still fails `min_divergent = 2`. But against HRAS, **H95 is the only
+non-conservative position anywhere in that neighbourhood** -- so any compact epitope there
+carries exactly one determinant, and the bar rejects it by construction. K13 and K19 achieve
+genuine KRAS-over-HRAS selectivity on that single determinant, and the published H95Q / H95L
+mutants, which abolish K13/K19 binding while leaving pan-RAS K27 untouched, say so directly.
+
+So the defensible statement is the narrower one:
+
+> **Selectivity on the KRAS4B G-domain rests on H95.** A ~20 A epitope is one way to pick up a
+> second non-conservative position and clear a 2-divergent bar; experiment shows a second
+> position is not required. `min_divergent = 2` was asserted, never calibrated, and the only
+> directly relevant experimental evidence falsifies it.
+
+Treat `--min-divergent` as a knob to calibrate against known outcomes, not a law. The
+`warrant-transfer` skill exists because bars and verifiers belong downstream of recorded
+outcomes; see its `references/worked-example.md` for the three-for-three retrospective run
+that forced this correction.
 
 A note on a correction this check forced: an earlier pass of this analysis recorded H95 as the
 *only* position non-conservatively divergent against both paralogs. K165 is the second. The

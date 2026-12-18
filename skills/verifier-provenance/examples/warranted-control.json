@@ -2,7 +2,7 @@
   "objective": {
     "property": "whether a point mutation reduces the stability of a folded protein",
     "regime": "single point mutations in small soluble monomeric proteins",
-    "note": "A positive control. The point of including it is that a gate which only ever refuses is indistinguishable from a broken gate; this one passes, on the same rules."
+    "note": "A positive control. The point of including it is that a gate which only ever refuses is indistinguishable from a broken gate; this one passes, on the same rules. It also exercises the regime_cases derivation: coverage is listed, not asserted, which is what lets it reach `corroborated` at all."
   },
   "verifiers": {
     "experimental_ddg_replicate": {
@@ -18,13 +18,22 @@
           "statistic": "pearson",
           "value": 0.92,
           "near_chance": false,
-          "citation": "placeholder-doi:10.0000/control-example — synthetic record for the test suite, not a real paper",
-          "peer_reviewed": true
+          "citation": "placeholder-doi:10.0000/control-example \u2014 synthetic record for the test suite, not a real paper",
+          "peer_reviewed": true,
+          "regime_cases": [
+            "barnase_T26A",
+            "barnase_I96A",
+            "lysozyme_V57A",
+            "CI2_A16G",
+            "ubiquitin_I30A"
+          ],
+          "_regime_cases_note": "The cases the check actually covered. Synthetic, like the rest of this record. Listing them is what turns regime_includes_use_case from an assertion into a derivation."
         }
       ],
       "known_failures": [
         "Synthetic record. It exists to exercise the corroborated branch and must never be cited as evidence about any real metric."
-      ]
+      ],
+      "use_case": "barnase_T26A"
     }
   }
 }

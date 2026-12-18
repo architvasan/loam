@@ -2,7 +2,9 @@
   "objective": {
     "property": "whether a designed binder actually binds its target, measurably, in vitro",
     "regime": "de novo designed mini-binders, roughly 40-150 residues, forming complexes that do not occur in nature",
-    "note": "Filled 2026-12-18 from literature search. Every citation is a real record; every band below is computed by provenance.py from these fields, not asserted here."
+    "note": "Filled 2026-12-18 from literature search. Every citation is a real record; every band below is computed by provenance.py from these fields, not asserted here.",
+    "use_case": "KRAS4B_switchI_denovo_miniprotein",
+    "_use_case_note": "The case the metrics are about to be used on, named so that regime coverage is computed rather than asserted. This is where the EGFR validations stop being reassuring: they are real, careful, pre-registered -- and about a different target and a different epitope. Whether EGFR de novo designs are near enough to carry the warrant is the question the warrant-transfer skill answers; on the RAS registry no axis licenses it."
   },
   "verifiers": {
     "iptm": {
@@ -19,7 +21,10 @@
           "value": 0.11,
           "near_chance": false,
           "citation": "Evaluation of AlphaFold-Multimer on multi-chain complexes, https://pmc.ncbi.nlm.nih.gov/articles/PMC10348836 (antibody-antigen success 11%)",
-          "peer_reviewed": true
+          "peer_reviewed": true,
+          "regime_cases": [
+            "natural_heterodimers_pdb"
+          ]
         },
         {
           "against": "experiment",
@@ -32,7 +37,10 @@
           "value": 0.68,
           "near_chance": false,
           "citation": "Benchmarking ML models for viral nanobody epitope prediction, https://pmc.ncbi.nlm.nih.gov/articles/PMC13799291/",
-          "peer_reviewed": true
+          "peer_reviewed": true,
+          "regime_cases": [
+            "viral_nanobody_complexes"
+          ]
         },
         {
           "against": "experiment",
@@ -45,13 +53,17 @@
           "value": 0.51,
           "near_chance": true,
           "citation": "binder-bench, pre-registered benchmark, https://github.com/ninaphatak/binder-bench (AUC 0.46-0.51 for ipAE/ipTM/ipSAE; no affinity correlation at n=44)",
-          "peer_reviewed": false
+          "peer_reviewed": false,
+          "regime_cases": [
+            "EGFR_denovo_miniprotein"
+          ]
         }
       ],
       "known_failures": [
         "Saturates on designed binders: an EGFR RFdiffusion study found all 11 tested binders scored between 0.90 and 0.94, so it acted as a binary indicator and did not track affinity (https://www.researchsquare.com/article/rs-11712832/v1).",
         "Measured in this campaign: flat to within 0.005 across four targets for one design, while varying 0.081 between designs. It cannot see the selectivity axis at all."
-      ]
+      ],
+      "use_case": "KRAS4B_switchI_denovo_miniprotein"
     },
     "ipsae": {
       "measures": "an interface-restricted reinterpretation of the model's predicted aligned error",
@@ -67,7 +79,10 @@
           "value": 0.88,
           "near_chance": false,
           "citation": "Pinc: a simple probabilistic AlphaFold interaction score, https://onlinelibrary.wiley.com/doi/10.1002/pro.70760 (ipSAE highest DockQ correlation at rho=0.88)",
-          "peer_reviewed": true
+          "peer_reviewed": true,
+          "regime_cases": [
+            "mixed_complex_benchmarks"
+          ]
         },
         {
           "against": "experiment",
@@ -80,13 +95,17 @@
           "value": 0.49,
           "near_chance": true,
           "citation": "binder-bench, pre-registered benchmark, https://github.com/ninaphatak/binder-bench",
-          "peer_reviewed": false
+          "peer_reviewed": false,
+          "regime_cases": [
+            "EGFR_denovo_miniprotein"
+          ]
         }
       ],
       "known_failures": [
         "A meta-analysis of 3,766 experimentally characterised binders across 15 targets reports ipSAE outperforming ipAE and ipTM as a success predictor (https://www.biorxiv.org/content/10.1101/2025.08.14.670059), which conflicts with the EGFR benchmark above. Both are preprint-level; the disagreement is unresolved.",
         "Never actually computed in this campaign: 0 occurrences across 2,073 recorded tool calls, despite appearing as advice in round reports."
-      ]
+      ],
+      "use_case": "KRAS4B_switchI_denovo_miniprotein"
     },
     "pdockq": {
       "measures": "a fitted function of interface contact count and model confidence",
@@ -102,20 +121,25 @@
           "value": 0.53,
           "near_chance": false,
           "citation": "Benchmarking ML models for viral nanobody epitope prediction, https://pmc.ncbi.nlm.nih.gov/articles/PMC13799291/",
-          "peer_reviewed": true
+          "peer_reviewed": true,
+          "regime_cases": [
+            "viral_nanobody_complexes"
+          ]
         }
       ],
       "known_failures": [
         "Correlates with interface SIZE (rho=0.46) more strongly than several alternatives correlate with quality, by its direct dependence on contact count (https://onlinelibrary.wiley.com/doi/10.1002/pro.70760). A design rewarded on it is rewarded for a bigger interface.",
         "Ignores predicted aligned error, so it stays high for confidently folded chains that are docked in the wrong place."
-      ]
+      ],
+      "use_case": "KRAS4B_switchI_denovo_miniprotein"
     },
     "plddt": {
       "measures": "per-residue confidence in the predicted structure of a single chain",
       "checks": [],
       "known_failures": [
         "It is a monomer confidence score and says nothing about an interface. Including it in an interface composite imports the target's own foldedness, which is constant across designs."
-      ]
+      ],
+      "use_case": "KRAS4B_switchI_denovo_miniprotein"
     },
     "mpnn_score": {
       "measures": "an inverse-folding model's likelihood of a sequence given a fixed backbone",
@@ -123,7 +147,8 @@
       "known_failures": [
         "Measured in this campaign: the best-scoring sequence was a low-complexity EAL-like repeat that folded to ipTM 0.12-0.20. The metric is maximised by degenerate sequences, which is the same failure a codon-optimisation score has.",
         "It scores sequence-given-backbone, so it cannot distinguish a binder that engages the target from one that merely folds."
-      ]
+      ],
+      "use_case": "KRAS4B_switchI_denovo_miniprotein"
     },
     "mmgbsa_dg": {
       "measures": "an end-point estimate of binding free energy from an implicit-solvent force field",
@@ -132,7 +157,8 @@
         "A literature search on 2026-12-18 located NO protein-protein rank-correlation benchmark. The published retrospective evidence is protein-LIGAND (PDBbind-scale Pearson around 0.58, per-family spread from 0 to 0.9), and does not transfer to a designed protein-protein interface.",
         "Highly sensitive to setup: receptor conformation, active-site protonation and ligand charges each move the result enough to flip a retrospective conclusion.",
         "This was the metric proposed as the HELD-OUT physics anchor for this programme. On the evidence recorded here it is less checked in our regime than the metrics it was meant to check."
-      ]
+      ],
+      "use_case": "KRAS4B_switchI_denovo_miniprotein"
     }
   }
 }

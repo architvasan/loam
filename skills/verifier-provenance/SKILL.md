@@ -149,3 +149,26 @@ remaining anchor, and it should be scheduled rather than hoped for.
 - `examples/binder-interface-metrics.json` &mdash; those records, runnable as written.
 - `examples/warranted-control.json` &mdash; a metric that does clear the bar, so the gate can be
   seen to pass as well as fail.
+
+## Warrant is indexed by the case, not by the metric
+
+A check may list `regime_cases` -- the cases it actually covered -- and a verifier may name its
+`use_case`. Where both are present, `regime_includes_use_case` is **computed** from them and the
+listed cases supersede the boolean entirely. Where they are absent the boolean still stands, but
+it is reported under `asserted_coverage` and the band is **capped below `corroborated`**: a
+self-asserted regime match may not promote a metric to the band that permits a reward.
+
+This was the one field an agent being graded could simply assert, and asserting it also smuggled
+in a false assumption -- that warrant is a property of the metric. It is not. The campaign's own
+records make the point: ipTM and ipSAE have a careful, pre-registered validation against 378
+assayed de novo **EGFR** binders, and our use case is a **KRAS switch-I** design. Scoping those
+checks to the cases they covered is the difference between a warrant and a resemblance.
+
+A check that measured the right property and came back at or near chance **outside** our cases
+does not vanish when coverage is scoped: it holds the band at `contested`. A metric that failed
+where it was tested is not "checked beautifully, just not here."
+
+Whether another case is near enough to carry the warrant is a separate question, and this skill
+does not answer it. **`warrant-transfer`** does: it asks which axis of similarity -- if any --
+actually predicts whether the verifier works, and caps the role accordingly. The two caps
+compose, and **the stricter wins**.

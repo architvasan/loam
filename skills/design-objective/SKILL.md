@@ -162,3 +162,16 @@ confident number attached.
   including the one-command verdict that would have ended it four rounds early and the structural
   constraint the per-contrast rule exposes.
 - `examples/` -- inputs for both checks in two unrelated fields, runnable offline as written.
+
+## The bars are knobs, not laws
+
+`--min-divergent` and `--min-non-conservative` set how much divergence an epitope must carry
+before the objective is called reachable. Their defaults (2 and 1) were **asserted, not
+calibrated**, and on the one case where published outcomes can check them they are too strict:
+DARPins K13 and K19 achieve real KRAS-over-HRAS selectivity on a single non-conservative
+determinant (H95), which a 2-divergent bar rejects by construction. See
+`references/worked-example.md`.
+
+Calibrate the bars against recorded outcomes before trusting them, and never raise one after
+seeing a result you did not like. `warrant-transfer` is the skill for deciding whether evidence
+gathered on other cases reaches the case in front of you.

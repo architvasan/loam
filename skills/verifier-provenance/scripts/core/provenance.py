@@ -8,6 +8,17 @@ our use case fall inside what they checked?** That is recorded in the literature
 separates metrics that look identical in a results table.
 
 The trust band is DERIVED from recorded evidence, never written by the agent being graded.
+
+One field used to break that rule. `regime_includes_use_case` was a single global boolean, and
+an agent could simply assert it -- which also assumed that warrant is a property of the METRIC.
+It is not. A metric can be well validated on one target and near-chance on the next, and two
+binders against the SAME protein at different epitopes can disagree about it, so warrant is a
+property of the metric and the CASE together. A check may therefore list `regime_cases`, the
+cases it actually covered, and a verifier may name its `use_case`; where both are present that
+list IS the evidence and supersedes the boolean entirely. Where they are absent the assertion
+stands but is reported, and the band is capped below `corroborated`: a
+self-asserted regime match may not promote a metric to a reward. Which cases count as near
+enough to carry the warrant is the separate question `warrant-transfer` answers.
 An agent fills in checks -- what was compared, to what, on how many items, with what result,
 and where it is published. This script computes the band from those fields and refuses any
 record whose evidence does not support it. That is the whole mechanism: a judgement an
@@ -92,6 +103,21 @@ def _near_chance(check: dict) -> bool | None:
     return abs(value) <= floor
 
 
+def regime_match(check: dict, use_case) -> tuple[bool, str]:
+    """Does this check cover our case, and was that computed or merely asserted?
+
+    Where the check lists `regime_cases`, that list IS the evidence and it supersedes the
+    agent's boolean outright -- the boolean is not cross-examined against it. One published
+    check is reused across many use cases, so a single boolean cannot be right for all of
+    them, and treating a mismatch as a contradiction would punish correct reuse. Returns
+    (includes, basis) with basis 'derived' or 'asserted'.
+    """
+    cases = check.get('regime_cases')
+    if use_case is None or cases is None:
+        return bool(check['regime_includes_use_case']), 'asserted'
+    return use_case in cases, 'derived'
+
+
 def assess(name: str, verifier: dict, min_n: int) -> dict:
     """Derive the band for one verifier from its recorded checks. The agent supplies evidence;
     every conclusion below is computed from it."""
@@ -106,6 +132,21 @@ def assess(name: str, verifier: dict, min_n: int) -> dict:
                    reason='a check that does not record what was compared cannot support anything')
         return out
 
+    # Resolve regime coverage BEFORE anything is decided, so every branch below reads the same
+    # computed answer rather than the agent's claim. `covers` replaces the raw boolean.
+    use_case = verifier.get('use_case')
+    out['use_case'] = use_case
+    covers, basis_of = {}, {}
+    for i, c in enumerate(checks):
+        covers[i], basis_of[i] = regime_match(c, use_case)
+    out['asserted_coverage'] = [f'check[{i}] ({checks[i]["citation"]})'
+                                for i in basis_of if basis_of[i] == 'asserted']
+    out['derived_coverage'] = [f'check[{i}] covers {use_case!r}: {covers[i]}'
+                               for i in basis_of if basis_of[i] == 'derived']
+
+    def _covers(c):
+        return covers[checks.index(c)]
+
     independent = [c for c in checks if c['against'] in INDEPENDENT]
     circular = [c for c in checks if c['against'] in CIRCULAR]
 
@@ -115,12 +156,22 @@ def assess(name: str, verifier: dict, min_n: int) -> dict:
     # when something does. Deciding refutation first, as an earlier version did, reported genuine
     # scientific disagreement as a settled negative.
     adverse = [c for c in independent
-               if c['regime_includes_use_case'] and c['property_matches_objective']
+               if _covers(c) and c['property_matches_objective']
                and _near_chance(c) is True]
     on_point = [c for c in independent
-                if c['property_matches_objective'] and c['regime_includes_use_case']
+                if c['property_matches_objective'] and _covers(c)
                 and _enough(c, min_n) and c['peer_reviewed'] and _near_chance(c) is not True]
     off_point = [c for c in independent if c not in on_point]
+
+    # Checks that measured the RIGHT property and came back at chance, but on cases outside
+    # ours. Indexing coverage by case made these disappear from `adverse`, which would have
+    # PROMOTED a metric for being validated somewhere it failed -- the opposite of the truth.
+    # A near-chance result on the objective property is evidence of fragility wherever it was
+    # measured; it does not corroborate us, but it does stop us calling the metric 'checked
+    # beautifully, just not here'.
+    adverse_elsewhere = [c for c in independent
+                         if not _covers(c) and c['property_matches_objective']
+                         and _near_chance(c) is True]
 
     # 1. No independent check at all. Being cited a thousand times is not being checked once.
     if not independent:
@@ -137,6 +188,15 @@ def assess(name: str, verifier: dict, min_n: int) -> dict:
     if on_point:
         disagree = adverse
         out['band'] = 'contested' if disagree else 'corroborated'
+        # Self-asserted coverage cannot promote a metric to the band that permits a reward.
+        # Without `regime_cases` naming what was actually covered, 'our regime' is a claim by
+        # the party being graded, and this is the band where that claim pays.
+        if out['band'] == 'corroborated' and all(
+                basis_of[checks.index(c)] == 'asserted' for c in on_point):
+            out['band'] = 'corroborated_elsewhere'
+            out['capped'] = ('regime coverage is asserted, not listed: no check records which '
+                             'cases it covered, so this may not become a reward. Add '
+                             '`regime_cases` to the check and `use_case` to the verifier.')
         out['basis'] = [f'{c["statistic"]}={c["value"]} on {_show_n(c)} vs {c["against"]}, measuring '
                         f'the objective property in our regime ({c["citation"]})' for c in on_point]
         if disagree:
@@ -166,13 +226,19 @@ def assess(name: str, verifier: dict, min_n: int) -> dict:
         return out
 
     # 4. Checked, sometimes beautifully, but not for this. The most dangerous band, because the
-    #    reported numbers are strong and are about a different question.
-    out['band'] = 'corroborated_elsewhere'
+    #    reported numbers are strong and are about a different question. Unless the thing it
+    #    was checked for is our own property and it failed there, in which case the warrant is
+    #    not merely absent but doubtful, and the band has to say so.
+    out['band'] = 'contested' if adverse_elsewhere else 'corroborated_elsewhere'
+    if adverse_elsewhere:
+        out['basis'] = [f'{c["statistic"]}={c["value"]} on {_show_n(c)} measuring the objective '
+                        f'property, at or near chance, on cases outside ours '
+                        f'({c["citation"]})' for c in adverse_elsewhere]
     for c in off_point:
         why = []
         if not c['property_matches_objective']:
             why.append(f'measures {c["property"]!r}, not the objective property')
-        if not c['regime_includes_use_case']:
+        if not _covers(c):
             why.append(f'validated on {c["regime"]!r}, which excludes our use case')
         if not _enough(c, min_n):
             why.append(f'{_show_n(c)}, below the floor of {min_n}')
@@ -182,8 +248,13 @@ def assess(name: str, verifier: dict, min_n: int) -> dict:
             why.append('near chance')
         out['basis'].append(f'{c["statistic"]}={c["value"]} on {_show_n(c)} ({c["citation"]}): '
                             + '; '.join(why))
-    out['reason'] = ('the published checks are real and do not transfer. Using it as a reward '
-                     'optimises the property that was checked, not the one the objective names.')
+    out['reason'] = (
+        'the one place this was checked for our own property, it came back at or near chance. '
+        'That was on other cases, so it does not settle ours -- but it is the opposite of a '
+        'clean record, and nothing on point supports it here.'
+        if adverse_elsewhere else
+        'the published checks are real and do not transfer. Using it as a reward optimises the '
+        'property that was checked, not the one the objective names.')
     return out
 
 
