@@ -6,3 +6,8 @@ __pycache__/
 build/
 dist/
 .DS_Store
+
+# Campaign output. A run writes absolute paths, model text and tool logs under the example it
+# was launched from; this repo is public, so none of it should ever be stageable by accident.
+examples/state*/
+examples/work*/
