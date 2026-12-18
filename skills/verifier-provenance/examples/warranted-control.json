@@ -1,0 +1,30 @@
+{
+  "objective": {
+    "property": "whether a point mutation reduces the stability of a folded protein",
+    "regime": "single point mutations in small soluble monomeric proteins",
+    "note": "A positive control. The point of including it is that a gate which only ever refuses is indistinguishable from a broken gate; this one passes, on the same rules."
+  },
+  "verifiers": {
+    "experimental_ddg_replicate": {
+      "measures": "change in unfolding free energy on mutation, measured by thermal denaturation",
+      "checks": [
+        {
+          "against": "experiment",
+          "property": "whether a point mutation reduces stability",
+          "property_matches_objective": true,
+          "regime": "single point mutations in small soluble monomeric proteins",
+          "regime_includes_use_case": true,
+          "n": 120,
+          "statistic": "pearson",
+          "value": 0.92,
+          "near_chance": false,
+          "citation": "placeholder-doi:10.0000/control-example — synthetic record for the test suite, not a real paper",
+          "peer_reviewed": true
+        }
+      ],
+      "known_failures": [
+        "Synthetic record. It exists to exercise the corroborated branch and must never be cited as evidence about any real metric."
+      ]
+    }
+  }
+}
