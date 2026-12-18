@@ -1,0 +1,61 @@
+# loam campaign: designed protein binders that promote immune control of cancer.
+# Relative paths resolve against this file's directory.
+#
+# Inference is inkling-2-small, served by vLLM in its own PBS job on Aurora and reached here
+# through an SSH tunnel, so 127.0.0.1:8000 on this laptop is the compute node's port 8000.
+# Start the tunnel BEFORE loam: the campaign fails fast if the endpoint is not answering.
+#
+# execution.mode is local: this round decides WHAT TO MEASURE, which needs no cluster. It cannot
+# fold or design anything, and a code_generator asked to do so here will fail honestly rather
+# than silently produce a number. The design funnel is a separate, cluster-mode campaign.
+
+goal: campaigns/immune-regulation.md
+state_dir: state-immune
+skills_dirs: [../skills]
+rounds: 1
+
+# The choose-metrics server. loam starts it, waits for its tools, and stops it with SIGINT.
+metrics:
+  server_script: ../skills/choose-metrics/scripts/mcp_server.py
+  host: 127.0.0.1
+  port: 8100
+  # NOTE: the metrics server's own tree, not the hypothesis workspace, so a ranking written here
+  # is a server-side record and a CLAIM may not cite it -- loam accepts a citation only from a
+  # path inside a run opened for that hypothesis.
+  artifact_root: state-immune/metric-artifacts
+  # Uncomment to enable the third tool, search_literature. It needs a checkout of the paper
+  # library beside this repo, and SLA_REASON_MODEL / SLA_REASON_BASE_URL in the environment loam
+  # is launched from -- the reader inherits them. Left off by default so this example loads from
+  # a bare clone: loam refuses a library_root with no src/campaign_reader.py under it.
+  # library_root: ../../science_library_agent
+
+execution:
+  mode: local
+  workdir: work-immune
+
+models:
+  validator: &endpoint
+    model: inkling-2-small
+    base_url: http://127.0.0.1:8000/v1
+  code_generator: *endpoint
+  reviewer: *endpoint
+  reasoner: *endpoint
+
+# Measured on this model: ~25 s per hypothesis, tournament match median ~41 s, and workers=3 is
+# worth 3.03x on a Swiss round. 6 hypotheses x 3 Swiss rounds = 9 matches, ~2.8 min at workers=3.
+tournament:
+  jnana_root: state-immune/jnana
+  generation: *endpoint
+  ranking: *endpoint
+  initial_hypotheses: 6
+  swiss_rounds: 3
+  workers: 3
+  max_seconds: 600
+
+# Round 1 measured 11 + 40 + 2 min on this stack. The 4 h default validator window outlives the
+# 3 h server job, so it is bounded here to the time the stage has actually been observed to use.
+timeouts:
+  validator: 2400
+  code_generator: 1200
+  reviewer: 900
+  reasoner: 900

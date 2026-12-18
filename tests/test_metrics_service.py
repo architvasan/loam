@@ -330,6 +330,36 @@ def test_the_testbed_campaigns_goal_names_the_confound_the_ranking_will_find():
     assert 'INDEPENDENT' in goal
 
 
+def test_the_immune_regulation_campaign_config_loads_from_a_bare_clone():
+    """The second shipped campaign. Its library_root is commented out on purpose: enabling it
+    needs a checkout beside this repo, and loam refuses a library_root with no reader under it,
+    so a config shipped with one set would fail for everyone who cloned only this repo."""
+    from loam.config import load
+
+    cfg = load(Path(__file__).resolve().parent.parent / 'examples' / 'immune-regulation.yaml')
+
+    assert cfg.execution.mode == 'local'
+    assert cfg.metrics is not None
+    assert cfg.metrics.library_root is None, 'a shipped example must load from a bare clone'
+    assert metrics_tools(cfg) is not None
+
+
+def test_the_immune_regulation_goal_names_its_confound_and_demands_a_direction():
+    """Two things the objective has to say for the campaign to be checkable: which metric will
+    look like the answer without being it, and that 'immune regulation' is directionally
+    ambiguous -- agonising a suppressive receptor is the opposite of the goal, not a weak form
+    of it."""
+    goal = (Path(__file__).resolve().parent.parent / 'examples' / 'campaigns'
+            / 'immune-regulation.md').read_text()
+
+    assert 'ipTM' in goal, 'the confound must be named, as rheobase is in the testbed'
+    assert 'DIRECTION' in goal
+    assert 'INDEPENDENT' in goal
+    # Agonism of a clustering receptor is not readable off a one-to-one complex; a goal that
+    # does not say so invites a metric set that ranks agonists and antagonists together.
+    assert 'CLUSTERING' in goal
+
+
 # --- the optional literature tool -----------------------------------------------------------
 
 def test_the_literature_tool_is_optional_and_not_a_startup_requirement():
