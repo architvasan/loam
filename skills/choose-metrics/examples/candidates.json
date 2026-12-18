@@ -1,0 +1,247 @@
+{
+  "_what": "SYNTHETIC. Citations are placeholders for the test suite and name no real paper. The example is deliberately from a field unrelated to any adapter, to show the engine carries no discipline vocabulary.",
+  "candidates": [
+    {
+      "id": "long_context_retrieval_accuracy",
+      "necessary": true,
+      "citation": "doi:10.0000/synthetic-a",
+      "against": "experiment",
+      "property": "accuracy of retrieving a fact placed far from the query",
+      "computed_from": "eval_run_longctx",
+      "hypothesis_span": "long-context retrieval accuracy",
+      "scores": {
+        "relevance": {
+          "mu": 0.95,
+          "sigma": 0.03,
+          "basis": "measures the exact quantity the claim is about"
+        },
+        "subject_similarity": {
+          "mu": 0.8,
+          "sigma": 0.1,
+          "basis": "reported on decoder-only models in the stated size range"
+        },
+        "discrimination": {
+          "mu": 0.85,
+          "sigma": 0.05,
+          "basis": "separated quantized from full-precision runs in the cited table"
+        },
+        "feasibility": {
+          "mu": 0.7,
+          "sigma": 0.1,
+          "basis": "one evaluation pass over a long-context suite"
+        }
+      }
+    },
+    {
+      "id": "short_context_accuracy",
+      "necessary": true,
+      "citation": "doi:10.0000/synthetic-a",
+      "against": "experiment",
+      "property": "accuracy on the same task with the fact placed near the query",
+      "computed_from": "eval_run_shortctx",
+      "hypothesis_span": "short-context accuracy",
+      "scores": {
+        "relevance": {
+          "mu": 0.9,
+          "sigma": 0.05,
+          "basis": "the contrast the claim is made against"
+        },
+        "subject_similarity": {
+          "mu": 0.8,
+          "sigma": 0.1,
+          "basis": "same models as the long-context figure"
+        },
+        "discrimination": {
+          "mu": 0.6,
+          "sigma": 0.12,
+          "basis": "smaller reported separation, as the claim predicts"
+        },
+        "feasibility": {
+          "mu": 0.85,
+          "sigma": 0.08,
+          "basis": "cheaper pass; short sequences"
+        }
+      }
+    },
+    {
+      "id": "retrieval_f1",
+      "citation": "doi:10.0000/synthetic-b",
+      "against": "orthogonal_computation",
+      "property": "precision and recall of the retrieved span",
+      "computed_from": "eval_run_longctx",
+      "hypothesis_span": "long-context retrieval accuracy",
+      "scores": {
+        "relevance": {
+          "mu": 0.8,
+          "sigma": 0.08,
+          "basis": "a finer reading of the same outcome"
+        },
+        "subject_similarity": {
+          "mu": 0.75,
+          "sigma": 0.12,
+          "basis": "reported on a comparable architecture family"
+        },
+        "discrimination": {
+          "mu": 0.78,
+          "sigma": 0.09,
+          "basis": "tracked the accuracy gap closely"
+        },
+        "feasibility": {
+          "mu": 0.7,
+          "sigma": 0.1,
+          "basis": "free alongside the long-context pass"
+        }
+      }
+    },
+    {
+      "id": "attention_entropy",
+      "citation": "doi:10.0000/synthetic-c",
+      "against": "same_family_model",
+      "property": "dispersion of attention weight over the context window",
+      "computed_from": "activation_dump",
+      "hypothesis_span": "Quantizing the attention projections to 4 bits",
+      "scores": {
+        "relevance": {
+          "mu": 0.55,
+          "sigma": 0.15,
+          "basis": "mechanistic proxy, not the outcome itself"
+        },
+        "subject_similarity": {
+          "mu": 0.7,
+          "sigma": 0.15,
+          "basis": "same architecture class"
+        },
+        "discrimination": {
+          "mu": 0.9,
+          "sigma": 0.06,
+          "basis": "large reported separation -- but only against other models of the same family"
+        },
+        "feasibility": {
+          "mu": 0.4,
+          "sigma": 0.15,
+          "basis": "needs activation capture across the full window"
+        }
+      }
+    },
+    {
+      "id": "perplexity",
+      "citation": "doi:10.0000/synthetic-d",
+      "against": "experiment",
+      "property": "next-token likelihood over held-out text",
+      "computed_from": "eval_run_longctx",
+      "hypothesis_span": "decoder-only transformers above 7B",
+      "scores": {
+        "relevance": {
+          "mu": 0.35,
+          "sigma": 0.12,
+          "basis": "aggregate fluency; does not isolate retrieval"
+        },
+        "subject_similarity": {
+          "mu": 0.85,
+          "sigma": 0.08,
+          "basis": "reported on exactly these models"
+        },
+        "discrimination": {
+          "mu": 0.25,
+          "sigma": 0.15,
+          "basis": "barely moved between quantized and full precision"
+        },
+        "feasibility": {
+          "mu": 0.95,
+          "sigma": 0.03,
+          "basis": "nearly free"
+        }
+      }
+    },
+    {
+      "id": "invented_metric",
+      "citation": "TBD",
+      "against": "experiment",
+      "property": "something plausible",
+      "computed_from": "eval_run_longctx",
+      "hypothesis_span": "long-context retrieval accuracy",
+      "scores": {
+        "relevance": {
+          "mu": 0.9,
+          "sigma": 0.05,
+          "basis": "looks good"
+        },
+        "subject_similarity": {
+          "mu": 0.9,
+          "sigma": 0.05,
+          "basis": "looks good"
+        },
+        "discrimination": {
+          "mu": 0.9,
+          "sigma": 0.05,
+          "basis": "looks good"
+        },
+        "feasibility": {
+          "mu": 0.9,
+          "sigma": 0.05,
+          "basis": "looks good"
+        }
+      }
+    },
+    {
+      "id": "generically_good_metric",
+      "citation": "doi:10.0000/synthetic-e",
+      "against": "experiment",
+      "property": "overall model quality",
+      "computed_from": "eval_run_shortctx",
+      "hypothesis_span": "improves performance on the benchmark",
+      "scores": {
+        "relevance": {
+          "mu": 0.8,
+          "sigma": 0.05,
+          "basis": "widely used"
+        },
+        "subject_similarity": {
+          "mu": 0.8,
+          "sigma": 0.05,
+          "basis": "widely used"
+        },
+        "discrimination": {
+          "mu": 0.8,
+          "sigma": 0.05,
+          "basis": "widely used"
+        },
+        "feasibility": {
+          "mu": 0.8,
+          "sigma": 0.05,
+          "basis": "widely used"
+        }
+      }
+    },
+    {
+      "id": "unjustified_scores",
+      "citation": "doi:10.0000/synthetic-f",
+      "against": "orthogonal_computation",
+      "property": "latency under load",
+      "computed_from": "eval_run_shortctx",
+      "hypothesis_span": "short-context accuracy",
+      "scores": {
+        "relevance": {
+          "mu": 0.6,
+          "sigma": 0.1,
+          "basis": ""
+        },
+        "subject_similarity": {
+          "mu": 0.6,
+          "sigma": 0.1,
+          "basis": "same models"
+        },
+        "discrimination": {
+          "mu": 0.6,
+          "sigma": 0.1,
+          "basis": "separated runs"
+        },
+        "feasibility": {
+          "mu": 0.9,
+          "sigma": 0.05,
+          "basis": "cheap"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+Quantizing the attention projections to 4 bits degrades long-context retrieval accuracy
+more than it degrades short-context accuracy, for decoder-only transformers above 7B
+parameters.
