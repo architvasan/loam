@@ -22,13 +22,23 @@ it can look like three independent confirmations when it is one computation read
 
 ```
 free-text hypothesis
-   -> a model writes the literature query, recorded verbatim
+   -> a model writes the literature query, recorded WITH its stated reason
    -> candidate metric records extracted from what comes back
    -> structural check: citation, basis, quoted hypothesis span
    -> non-dominated selection over relevance / subject similarity / discrimination
    -> cost breaks ties inside a layer and never decides one
    -> the set, with what it actually rests on
 ```
+
+`search_literature` performs that first step and is offered **only when a paper library is
+configured**. Without one the first stage is the model's own recall rather than retrieved papers,
+which is a real difference in what a proposal rests on -- so the tool is absent rather than
+present and failing, and the records it would have produced have to come from somewhere else.
+
+The query comes back with the reason it was phrased that way. Read that before trusting the
+result: a query that missed the point explains an empty answer better than a conclusion that
+nothing has been measured. The search is read-only -- it proposes papers, and filing any of them
+stays a human step.
 
 ## Running it
 

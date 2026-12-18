@@ -45,6 +45,10 @@ MCP_FULL = MCP_READ | {'write_files', 'run_batch', 'run_code', 'register_tool'}
 # demand one server expose both sets and break every existing deployment. Two servers, two
 # allowlists, and a campaign may run either, both, or neither.
 METRICS_TOOLS = {'check_derivation', 'rank_metrics'}
+# Offered only when a paper library is configured, so it is NOT a startup requirement: demanding
+# it would stop every campaign that has no library, and a campaign can reason about metrics
+# without one. Allowed when present, not missed when absent.
+METRICS_OPTIONAL = {'search_literature'}
 # Writes a file, so loam decides where. Cheap and side-effect-light otherwise, which is why it
 # is not in SIDE_EFFECTS: serialising it would stall hypotheses behind each other's reading.
 METRICS_WRITES = {'rank_metrics'}
@@ -306,7 +310,8 @@ def metrics_tools(cfg: Config) -> AbstractToolset[Deps] | None:
 
     return OwnedMetrics(DynamicToolset(lambda ctx: MCPToolset(
         cfg.metrics.client_url(), read_timeout=cfg.timeouts.tool
-    ).filtered(lambda ctx, tool: tool.name in METRICS_TOOLS), per_run_step=False))
+    ).filtered(lambda ctx, tool: tool.name in METRICS_TOOLS | METRICS_OPTIONAL),
+        per_run_step=False))
 
 
 async def check_metrics_tools(cfg: Config) -> None:

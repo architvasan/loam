@@ -328,3 +328,73 @@ def test_the_testbed_campaigns_goal_names_the_confound_the_ranking_will_find():
 
     assert 'rheobase' in goal
     assert 'INDEPENDENT' in goal
+
+
+# --- the optional literature tool -----------------------------------------------------------
+
+def test_the_literature_tool_is_optional_and_not_a_startup_requirement():
+    """Demanding it would stop every campaign that has no paper library, and a campaign can
+    reason about metrics without one."""
+    from loam.execution import METRICS_OPTIONAL
+
+    assert METRICS_OPTIONAL == {'search_literature'}
+    assert not METRICS_OPTIONAL & METRICS_TOOLS
+    assert not METRICS_OPTIONAL & MCP_FULL
+
+
+@pytest.mark.anyio
+async def test_a_tool_that_cannot_work_is_not_declared(tmp_path):
+    """A declared tool that always fails costs a weak model a whole round to discover, and
+    teaches it to distrust the others."""
+    pytest.importorskip('fastmcp')
+    import fastmcp
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location('cm_srv_opt', SERVER)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    async with fastmcp.Client(mod.create_server(tmp_path)) as client:
+        assert {t.name for t in await client.list_tools()} == METRICS_TOOLS
+
+    fake_library = tmp_path / 'library'
+    (fake_library / 'src').mkdir(parents=True)
+    (fake_library / 'src' / 'campaign_reader.py').write_text('')
+    async with fastmcp.Client(
+            mod.create_server(tmp_path, library_root=fake_library)) as client:
+        assert {t.name for t in await client.list_tools()} == METRICS_TOOLS | {'search_literature'}
+
+
+@pytest.mark.anyio
+async def test_a_library_root_pointing_at_nothing_is_ignored_not_half_offered(tmp_path):
+    pytest.importorskip('fastmcp')
+    import fastmcp
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location('cm_srv_bad', SERVER)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    async with fastmcp.Client(
+            mod.create_server(tmp_path, library_root=tmp_path / 'nope')) as client:
+        assert 'search_literature' not in {t.name for t in await client.list_tools()}
+
+
+def test_a_misconfigured_library_root_is_caught_when_the_config_loads(tmp_path):
+    """Silently dropping the tool would leave a campaign reasoning from the model's own recall
+    while its config says it is reading papers."""
+    from loam.config import load
+
+    config = tmp_path / 'campaign.yaml'
+    config.write_text(
+        'goal: find it\nstate_dir: state\n'
+        f'metrics:\n  url: http://127.0.0.1:8100/mcp\n  library_root: {tmp_path / "absent"}\n'
+        'execution:\n  mode: local\n'
+        'models:\n' + ''.join(
+            f'  {role}:\n    model: test\n'
+            for role in ('validator', 'code_generator', 'reviewer', 'reasoner'))
+        + 'tournament:\n  jnana_root: j\n  generation:\n    model: test\n'
+          '  ranking:\n    model: test\n')
+
+    with pytest.raises(ValueError, match='no src/campaign_reader.py'):
+        load(config)

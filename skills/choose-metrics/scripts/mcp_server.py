@@ -6,6 +6,8 @@ server, where it cannot be attributed to the agent that is supposed to be doing 
 whole point of requiring a derivation is that the AGENT must produce one. Decomposing forces it
 through the stages and makes its own reasoning the thing that gets checked.
 
+  search_literature  what has been measured about this, and by whom. Only when a library is
+                     configured -- a tool that cannot work is not declared.
   check_derivation   what is wrong with these proposals, before any of them is scored.
   rank_metrics       the set, written as an artifact so it can be cited.
 
@@ -32,6 +34,7 @@ import importlib.util
 import inspect as _inspect
 import json
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -117,10 +120,48 @@ def _add_tolerant(server: FastMCP, fn) -> None:
     server.add_tool(tool)
 
 
-def create_server(artifact_root: str | Path | None = None) -> FastMCP:
+def _library_reader(library_root: str | Path | None) -> Path | None:
+    """The library agent's read-only entry point, if a library is configured and really there."""
+    root = library_root or os.environ.get('CM_LIBRARY_ROOT')
+    if not root:
+        return None
+    reader = Path(root).expanduser() / 'src' / 'campaign_reader.py'
+    return reader if reader.is_file() else None
+
+
+def create_server(artifact_root: str | Path | None = None,
+                  library_root: str | Path | None = None) -> FastMCP:
     """Build the server. A factory, so a test can hold one in memory with no socket."""
     root = Path(artifact_root or os.environ.get('CM_ARTIFACT_ROOT') or Path.cwd())
     root.mkdir(parents=True, exist_ok=True)
+    reader = _library_reader(library_root)
+
+    def search_literature(hypothesis: str, max_results: int = 15) -> dict:
+        """Find published work bearing on this hypothesis, and report HOW it was found.
+
+        A model writes the search query from the hypothesis, and the query comes back with the
+        reason it was phrased that way. Read that before trusting the result: a query that missed
+        the point explains an empty answer better than a conclusion that nothing has been
+        measured.
+
+        Read-only. It proposes papers; filing any of them into the library stays a human step.
+        Candidates are tagged `web-new` (not in the library), `web-have` (already there) or
+        `corpus` (an existing entry that matches).
+        """
+        if not hypothesis or not hypothesis.strip():
+            raise ToolError('search_literature needs a hypothesis')
+        # A subprocess, so this server never imports the library agent: its model config, its
+        # credentials and its dependencies stay its own, and nothing here can write to the corpus.
+        done = subprocess.run(
+            [sys.executable, str(reader), hypothesis, '--max', str(max_results)],
+            capture_output=True, text=True, check=False, timeout=600)
+        if done.returncode != 0:
+            raise ToolError(f'the literature search failed: {(done.stderr or done.stdout)[:600]}')
+        try:
+            return json.loads(done.stdout)
+        except json.JSONDecodeError:
+            raise ToolError(
+                f'the literature search returned no JSON: {done.stdout[:400]}') from None
 
     def check_derivation(hypothesis: str, candidates: list) -> dict:
         """Report what is structurally wrong with each proposed metric, before scoring any.
@@ -179,7 +220,9 @@ def create_server(artifact_root: str | Path | None = None) -> FastMCP:
 
     server = FastMCP(name='choose-metrics', instructions=_instructions(),
                      on_duplicate='replace')
-    for fn in (check_derivation, rank_metrics):
+    # search_literature only when a library is really there. Declaring a tool that always fails
+    # costs a weak model a whole round to discover, and teaches it to distrust the others.
+    for fn in ([search_literature] if reader else []) + [check_derivation, rank_metrics]:
         _add_tolerant(server, fn)
     return server
 

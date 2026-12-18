@@ -80,6 +80,8 @@ async def managed_metrics_server(cfg: Config):
     env['CM_MCP_TRANSPORT'] = 'http'
     env['CM_MCP_HOST'] = metrics.host
     env['CM_MCP_PORT'] = str(metrics.port)
+    if metrics.library_root is not None:
+        env['CM_LIBRARY_ROOT'] = str(metrics.library_root.resolve())
     if metrics.artifact_root is not None:
         root = metrics.artifact_root
         root.mkdir(parents=True, exist_ok=True)

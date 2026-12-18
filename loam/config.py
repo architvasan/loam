@@ -350,6 +350,10 @@ class MetricsService(ConfigModel):
     port: PositiveInt = 8100
     startup_timeout: PositiveFloat = 30.0
     artifact_root: Path | None = None
+    # A checkout of the paper-library agent. Without it the server offers no search_literature,
+    # and the campaign's first stage is the model's own recall rather than retrieved papers --
+    # which is a real difference in what a metric proposal rests on, not a missing convenience.
+    library_root: Path | None = None
 
     @model_validator(mode='after')
     def validate_metrics(self):
@@ -622,6 +626,11 @@ def load(path: str | Path) -> Config:
     if cfg.metrics is not None:
         if cfg.metrics.artifact_root is not None:
             cfg.metrics.artifact_root = fix(cfg.metrics.artifact_root)
+        if cfg.metrics.library_root is not None:
+            cfg.metrics.library_root = fix(cfg.metrics.library_root)
+            if not (cfg.metrics.library_root / 'src' / 'campaign_reader.py').is_file():
+                raise ValueError(
+                    f'metrics.library_root has no src/campaign_reader.py: {cfg.metrics.library_root}')
         if cfg.metrics.server_script is not None:
             cfg.metrics.server_script = fix(cfg.metrics.server_script)
             if not cfg.metrics.server_script.is_file():
