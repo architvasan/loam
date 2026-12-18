@@ -12,6 +12,8 @@ description: >-
 systems: all
 ---
 
+> A part of the **choose-metrics** skill, not a skill of its own. Reach it with `read_skill('choose-metrics', 'parts/design-objective/GUIDE.md')`. Read it when the question is whether a hypothesis is answerable at all, or whether a metric separates anything.
+
 # Can this objective be reached, and can your numbers see it?
 
 Two failures end campaigns quietly, and both are cheap to detect and expensive to discover late.

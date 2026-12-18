@@ -12,7 +12,11 @@ from pathlib import Path
 
 import pytest
 
-SKILL = Path(__file__).resolve().parent.parent / 'skills' / 'warrant-transfer'
+# A PART of the choose-metrics skill, not a skill of its own: the campaign catalog
+# carries one entry for the family, and an agent reaches this through
+# read_skill('choose-metrics', 'parts/warrant-transfer/GUIDE.md').
+SKILL = (Path(__file__).resolve().parent.parent / 'skills' / 'choose-metrics'
+         / 'parts' / 'warrant-transfer')
 
 
 def _load(name, relpath):

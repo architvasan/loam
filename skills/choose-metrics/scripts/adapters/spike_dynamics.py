@@ -35,11 +35,12 @@ import random
 import sys
 from pathlib import Path
 
-_ROOT = Path(__file__).resolve().parents[4]   # repo root: adapters/scripts/<skill>/skills/<root>
+_SKILL = Path(__file__).resolve().parents[2]  # this skill: adapters/scripts/<skill>
+_ROOT = _SKILL.parents[1]                     # the repo root, for a skill that is not ours
 
 
-def _load(name: str, relpath: str):
-    spec = importlib.util.spec_from_file_location(name, _ROOT / relpath)
+def _load(name: str, relpath: str, root: Path | None = None):
+    spec = importlib.util.spec_from_file_location(name, (root or _ROOT) / relpath)
     mod = importlib.util.module_from_spec(spec)
     sys.modules.setdefault(name, mod)
     spec.loader.exec_module(mod)
@@ -47,8 +48,9 @@ def _load(name: str, relpath: str):
 
 
 ml = _load('morris_lecar', 'skills/neuron-dynamics/scripts/adapters/morris_lecar.py')
+# A part of this same skill, so it is found relative to the skill rather than the repo.
 discrimination = _load('discrimination',
-                       'skills/design-objective/scripts/core/discrimination.py')
+                       'parts/design-objective/scripts/core/discrimination.py', root=_SKILL)
 
 # The single shared computation. Naming it here is what lets the core charge it once and
 # refuse to count its readings as independent corroboration.

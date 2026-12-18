@@ -458,3 +458,70 @@ def test_anchoring_the_sweep_to_each_runs_own_onset_is_recorded_as_such():
 
     assert out['current_grid'] == "anchored to each run's own onset"
     assert set(out['onsets']) == {'class_i', 'class_ii'}
+
+
+# --- one catalog entry, three parts behind it ------------------------------------------------
+
+PARTS = ('design-objective', 'verifier-provenance', 'warrant-transfer')
+
+
+def test_the_family_has_exactly_one_catalog_entry():
+    """An agent choosing between four overlapping names picks by the wording of a description
+    rather than by what it needs, and the wrong pick here is silent -- it reads a skill that
+    answers a different question and never learns it asked the wrong one."""
+    from loam import skills
+
+    found = skills.discover([SKILL.parent])
+
+    assert 'choose-metrics' in found
+    for part in PARTS:
+        assert part not in found, f'{part} is still a separate catalog entry'
+
+
+def test_no_part_ships_a_skill_md_which_would_put_it_back_in_the_catalog():
+    """discover() rglobs SKILL.md, so a part that regains one silently undoes this."""
+    assert list((SKILL / 'parts').rglob('SKILL.md')) == []
+    for part in PARTS:
+        assert (SKILL / 'parts' / part / 'GUIDE.md').is_file()
+
+
+def test_every_part_is_reachable_by_the_path_the_catalog_entry_advertises():
+    """read_skill confines `file` under the skill root, so a part is reachable only because it
+    lives INSIDE this skill. A part left outside would be named in SKILL.md and unreadable."""
+    from loam import skills
+
+    found = skills.discover([SKILL.parent])
+    for part in PARTS:
+        text = skills.read(found, 'choose-metrics', f'parts/{part}/GUIDE.md')
+        assert not text.startswith('No file'), text[:120]
+        assert 'part of the **choose-metrics** skill' in text
+
+
+def test_a_parts_scripts_and_examples_are_reachable_too():
+    """A part is a runnable check, so its scripts have to arrive with its instructions."""
+    from loam import skills
+
+    found = skills.discover([SKILL.parent])
+    for path in ('parts/design-objective/scripts/core/discrimination.py',
+                 'parts/warrant-transfer/examples/governing-axis-control.json',
+                 'parts/verifier-provenance/examples/warranted-control.json'):
+        assert not skills.read(found, 'choose-metrics', path).startswith('No file'), path
+
+
+def test_every_read_skill_path_the_instructions_name_really_exists():
+    """Drift between what SKILL.md tells an agent to read and what is on disk costs a round and
+    teaches the agent the paths are unreliable."""
+    import re
+
+    text = (SKILL / 'SKILL.md').read_text()
+    cited = re.findall(r"read_skill\('choose-metrics',\s*'([^']+)'\)", text)
+
+    assert len(cited) == len(PARTS), cited
+    for path in cited:
+        assert (SKILL / path).is_file(), f'SKILL.md names {path}, which does not exist'
+
+
+def test_the_adapter_finds_a_part_relative_to_the_skill_not_the_repo():
+    """The parts moved once; anchoring on the repo root is what broke when they did."""
+    assert spike._SKILL.name == 'choose-metrics'
+    assert spike.discrimination.analyse_metric is not None

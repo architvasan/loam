@@ -101,7 +101,9 @@ correlated scoring error does not cancel — so read it as an upper bound on cer
 scripts/core/pareto.py        non-dominated layers and confidence. Knows no field.
 scripts/core/records.py       what a proposal must carry; evidence tiers; shared-source groups.
 scripts/core/selection.py     the set: necessity, front, real cost, real support.
+scripts/mcp_server.py         the engine as tools, for an agent that cannot run a shell.
 scripts/adapters/             one per field.
+parts/<name>/                 a runnable check with its own scripts and GUIDE.md.
 ```
 
 **A new field needs a new adapter, never a new core.** A test asserts this by grepping the core
@@ -119,12 +121,26 @@ meaning** (the smallest value that is not round-off, in that metric's own units 
 numerical guard catches a different problem and cannot know this); and rename the core's output
 into the field's language.
 
-## Related
+## The parts, and when to read one
 
-`design-objective` asks whether a hypothesis is answerable at all and whether a metric separates
-anything. `verifier-provenance` asks what a metric is *allowed* to decide, given what has ever
-been checked about it. Candidate records here extend that skill's record schema, so one record
-flows through banding and ranking without translation.
+Three further pieces live under `parts/`. They are **not separate skills**: the catalog carries
+one entry, because an agent choosing between four overlapping names picks by the wording of a
+description rather than by what it needs, and the wrong pick here is silent. Read a part when the
+question below is the one in front of you, with the path given:
+
+| the question | read |
+|---|---|
+| Is this hypothesis answerable at all, and does this metric separate anything? | `read_skill('choose-metrics', 'parts/design-objective/GUIDE.md')` |
+| What is this metric *allowed* to decide, given what has ever been checked about it? | `read_skill('choose-metrics', 'parts/verifier-provenance/GUIDE.md')` |
+| Does a verifier's warrant reach THIS case, or only the ones it was established on? | `read_skill('choose-metrics', 'parts/warrant-transfer/GUIDE.md')` |
+
+Each part ships its own scripts, examples and worked example; `read_skill` with the file's path
+reaches any of them. They are parts rather than sections because each is a runnable check with
+its own output, not advice.
+
+The record schema is shared. A candidate record here extends `verifier-provenance`'s, so one
+record flows through banding, warrant transfer and ranking without translation -- which is why
+these belong in one skill rather than three that happen to agree.
 
 ## What this cannot do
 

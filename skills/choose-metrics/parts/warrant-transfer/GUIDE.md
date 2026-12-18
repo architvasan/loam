@@ -12,6 +12,8 @@ description: >-
 systems: all
 ---
 
+> A part of the **choose-metrics** skill, not a skill of its own. Reach it with `read_skill('choose-metrics', 'parts/warrant-transfer/GUIDE.md')`. Read it when the question is whether a verifier's warrant reaches the case in front of you, or only the cases it was established on.
+
 # Does this verifier's warrant reach this case, and what kind of similarity decides?
 
 `verifier-provenance` asks whether a metric was ever checked against anything outside itself.

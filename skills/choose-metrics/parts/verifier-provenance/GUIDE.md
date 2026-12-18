@@ -11,6 +11,8 @@ description: >-
 systems: all
 ---
 
+> A part of the **choose-metrics** skill, not a skill of its own. Reach it with `read_skill('choose-metrics', 'parts/verifier-provenance/GUIDE.md')`. Read it when the question is what a metric is allowed to DECIDE, given what has ever been checked about it.
+
 # What justifies trusting this verifier, and what may it therefore decide?
 
 A campaign optimising a number is betting that the number tracks the thing it wants. In an open
