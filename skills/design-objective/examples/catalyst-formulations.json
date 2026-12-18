@@ -1,0 +1,29 @@
+{
+  "candidate": [
+    "Pd",
+    "ceria",
+    "0.5wt",
+    "400C",
+    "H2",
+    "4h",
+    "pellet"
+  ],
+  "incumbent": [
+    "Pd",
+    "ceria",
+    "0.5wt",
+    "400C",
+    "H2",
+    "6h",
+    "pellet"
+  ],
+  "literature": [
+    "Pd",
+    "ceria",
+    "0.5wt",
+    "400C",
+    "H2",
+    "4h",
+    "powder"
+  ]
+}
