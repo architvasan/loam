@@ -49,6 +49,10 @@ class Campaign:
             await self.retain_latest()
             if self.cfg.execution.mode in {'mcp', 'hpc'}:
                 await execution.check_mcp_tools(self.cfg)
+            # Unconditional: the metrics server is configured independently of execution.mode, so
+            # a local-mode campaign has one too. No-ops when `metrics` is unset. This is the only
+            # check when somebody else runs the server, since then loam never started it.
+            await execution.check_metrics_tools(self.cfg)
             for _ in range(rounds):
                 await self.round()
         finally:

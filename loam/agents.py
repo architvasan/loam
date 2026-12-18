@@ -65,7 +65,7 @@ def build(cfg: Config) -> Agents:
     agents: Agents  # bound below; `delegate` reaches the code-generator through it
 
     def make(role: Role, output_type, *, tools=(), execution_tools=None, unwrapped=(),
-             sees_skills=False, sees_execution=False):
+             sees_skills=False, sees_execution=False, metrics_tools=None):
         def campaign_context(ctx: RunContext[Deps | None]) -> str:
             parts = [f'CAMPAIGN GOAL:\n{cfg.goal_text()}']
             if cfg.rules:
@@ -85,11 +85,20 @@ def build(cfg: Config) -> Agents:
                                 if ex.mode == 'hpc' and ex.hpc else '')
                              + (f'\nYOUR RUN DIRECTORY (write only here): {ctx.deps.run_dir}' if ctx.deps.run_dir else '')
                              + (f'\nENVIRONMENT SETUP:\n{ex.setup}' if ex.setup else ''))
+            if cfg.metrics is not None and ctx.deps:
+                parts.append(
+                    'CHOOSING METRICS: before committing compute to measuring a hypothesis, settle '
+                    'WHICH metrics evaluate it. `check_derivation` reports what is structurally '
+                    'missing from a set of proposed metrics; `rank_metrics` selects the set and '
+                    'writes it where it can be cited. The server returns the choose-metrics '
+                    'instructions -- follow them. Both are advisory: they report, they do not veto, '
+                    'and neither spends compute.')
             return '\n\n'.join(parts)
 
         # Every tool that touches the world is wrapped, so its failures reach the model, not the run.
         toolsets = [Resilient(t, timeout=cfg.timeouts.tool)
-                    for t in [FunctionToolset(list(tools)), execution_tools] if t is not None]
+                    for t in [FunctionToolset(list(tools)), execution_tools, metrics_tools]
+                    if t is not None]
         return Agent(cfg.models[role].build(cfg.rate_limits), name=role, output_type=output_type, deps_type=Deps,
                      instructions=[(PROMPTS / f'{role}.md').read_text(), campaign_context],
                      tools=unwrapped, toolsets=toolsets, retries=3,
@@ -133,11 +142,16 @@ def build(cfg: Config) -> Agents:
     agents = Agents(
         cfg=cfg,
         # `delegate` is not wrapped by Resilient: it is bounded by the code-generator's own timeout.
+        # The metrics tools go to the two roles that see the skill catalog, because they are the
+        # two that choose what to measure. The reviewer judges a finished claim and the reasoner
+        # has no toolset at all, so neither is in a position to use them.
         validator=make('validator', ValidationReport, tools=[read_skill, execution.fetch_url],
                        execution_tools=execution.execution_tools(cfg, full=False),
+                       metrics_tools=execution.metrics_tools(cfg),
                        unwrapped=[Tool(delegate, name='code_generator')], sees_skills=True, sees_execution=True),
         code_generator=make('code_generator', CodeResult, tools=[read_skill, execution.fetch_url],
                             execution_tools=execution.execution_tools(cfg, full=True),
+                            metrics_tools=execution.metrics_tools(cfg),
                             sees_skills=True, sees_execution=True),
         reviewer=make('reviewer', Review, tools=[read_skill, execution.fetch_url],
                       execution_tools=execution.execution_tools(cfg, full=False)),

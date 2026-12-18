@@ -327,6 +327,52 @@ class Execution(ConfigModel):
         return self
 
 
+class MetricsService(ConfigModel):
+    """The choose-metrics MCP server: which metrics actually evaluate a hypothesis.
+
+    Deliberately NOT part of `execution`. The execution server runs the campaign's compute and
+    only exists in mcp/hpc mode; this one is a reasoning aid that is just as useful with no
+    cluster at all, so it is configured and launched independently and works in local mode.
+
+    Give `server_script` to have loam start and stop it, or `url` to point at one already
+    running. Not both: two sources for the same address is how a campaign ends up talking to a
+    server nobody is watching.
+
+    `artifact_root` is where rank_metrics writes its rankings. Known limit: that is the metrics
+    server's own tree, not the hypothesis workspace, so an artifact there is a server-side record
+    and a CLAIM may not cite it -- loam accepts a citation only from a path inside a run opened
+    for that hypothesis. Pointing this at the workspace would make them citable and is not done.
+    """
+
+    url: str | None = None
+    server_script: Path | None = None
+    host: str = '127.0.0.1'
+    port: PositiveInt = 8100
+    startup_timeout: PositiveFloat = 30.0
+    artifact_root: Path | None = None
+
+    @model_validator(mode='after')
+    def validate_metrics(self):
+        if (self.url is None) == (self.server_script is None):
+            raise ValueError('metrics needs exactly one of url or server_script')
+        if self.url is not None:
+            url = urlsplit(self.url)
+            if url.scheme not in {'http', 'https'} or not url.netloc:
+                raise ValueError('metrics.url must be an HTTP(S) URL')
+        # Existence is checked in `load`, after relative paths resolve against the config
+        # file's directory -- the same place execution.hpc.server_script is checked. Checking it
+        # here would resolve against the process's cwd and reject a correct config.
+        return self
+
+    def client_url(self) -> str:
+        """Where to connect. A server bound to a wildcard is reached on the loopback."""
+        if self.url is not None:
+            return self.url
+        host = '127.0.0.1' if self.host in {'0.0.0.0', '::'} else (
+            f'[{self.host}]' if ':' in self.host else self.host)
+        return f'http://{host}:{self.port}/mcp'
+
+
 class Timeouts(ConfigModel):
     """Seconds. A tool or model request that runs out is reported to the agent; an agent run that runs
     out ends that one thread (or code-generator call), never the round."""
@@ -465,6 +511,7 @@ class Config(ConfigModel):
     skills_dirs: list[Path] = []
     models: dict[Role, ModelSpec]
     execution: Execution = Execution()
+    metrics: MetricsService | None = None   # independent of execution.mode; see MetricsService
     tournament: TournamentConfig
     rounds: PositiveInt = 1
     workspace_inputs: Path | None = None   # local dir copied into every hypothesis's data/
@@ -572,4 +619,11 @@ def load(path: str | Path) -> Config:
         cfg.execution.hpc.server_script = fix(cfg.execution.hpc.server_script)
         if not cfg.execution.hpc.server_script.is_file():
             raise ValueError(f'execution.hpc.server_script does not exist: {cfg.execution.hpc.server_script}')
+    if cfg.metrics is not None:
+        if cfg.metrics.artifact_root is not None:
+            cfg.metrics.artifact_root = fix(cfg.metrics.artifact_root)
+        if cfg.metrics.server_script is not None:
+            cfg.metrics.server_script = fix(cfg.metrics.server_script)
+            if not cfg.metrics.server_script.is_file():
+                raise ValueError(f'metrics.server_script does not exist: {cfg.metrics.server_script}')
     return cfg

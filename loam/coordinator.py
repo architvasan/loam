@@ -294,7 +294,7 @@ async def run(job: Path, *, environ: Mapping[str, str] | None = None, runtime: P
 
 async def control(job: Path, *, environ: Mapping[str, str] | None = None) -> None:
     """Run every round and drain submitted science before releasing the MCP server and its workers."""
-    from .launcher import managed_hpc_server
+    from .launcher import managed_hpc_server, managed_metrics_server
     from .orchestrator import Campaign
     from .token_refresh import refresh_tokens
 
@@ -312,7 +312,7 @@ async def control(job: Path, *, environ: Mapping[str, str] | None = None) -> Non
     diagnostics = job / 'diagnostics'
     diagnostics.mkdir(exist_ok=True)
     write(diagnostics / 'controller-gc-policy.json', {'at': time.time(), 'controller_pid': os.getpid(), **policy})
-    async with managed_hpc_server(cfg):
+    async with managed_hpc_server(cfg), managed_metrics_server(cfg):
         await refresh_tokens(cfg)  # the allocation wait can outlive an endpoint's token
         await Campaign(cfg).run(cfg.rounds)
         deadline = time.monotonic() + DRAIN_TIMEOUT

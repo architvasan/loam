@@ -1,0 +1,41 @@
+# loam testbed campaign: which metrics distinguish Class I from Class II excitability.
+# Relative paths resolve against this file's directory.
+#
+# Runs on a laptop. execution.mode is local -- no cluster, no execution MCP server -- and the
+# metrics server is configured ANYWAY, which is the point of giving it its own block: deciding
+# what to measure needs no compute, and is where most of the thinking happens.
+#
+# Fill in the model endpoint below. Everything else works as written.
+
+goal: campaigns/excitability-class.md
+state_dir: state
+skills_dirs: [../skills]
+rounds: 1
+
+# The choose-metrics server. loam starts it, waits for its tools, and stops it with SIGINT.
+# Give `url` instead to point at one already running.
+metrics:
+  server_script: ../skills/choose-metrics/scripts/mcp_server.py
+  host: 127.0.0.1
+  port: 8100
+  # Where rank_metrics writes. NOTE: this is the metrics server's own tree, not the hypothesis
+  # workspace, so a ranking here is a server-side record and a CLAIM may not cite it -- loam
+  # accepts a citation only from a path inside a run opened for that hypothesis.
+  artifact_root: state/metric-artifacts
+
+execution:
+  mode: local
+  workdir: work
+
+models:
+  validator: &endpoint
+    model: PLACEHOLDER-MODEL-ID
+    base_url: http://127.0.0.1:61612/v1
+  code_generator: *endpoint
+  reviewer: *endpoint
+  reasoner: *endpoint
+
+tournament:
+  jnana_root: state/jnana
+  generation: *endpoint
+  ranking: *endpoint

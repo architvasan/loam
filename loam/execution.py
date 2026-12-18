@@ -40,6 +40,15 @@ MCP_READ = {'inspect_filesystem', 'batch_status', 'list_batches', 'pool_status',
             'list_tools'}
 MCP_FULL = MCP_READ | {'write_files', 'run_batch', 'run_code', 'register_tool'}
 
+# Tool names on the choose-metrics server. A SEPARATE allowlist on purpose: `check_mcp_tools`
+# asserts the execution server advertises every name in MCP_FULL, so adding these there would
+# demand one server expose both sets and break every existing deployment. Two servers, two
+# allowlists, and a campaign may run either, both, or neither.
+METRICS_TOOLS = {'check_derivation', 'rank_metrics'}
+# Writes a file, so loam decides where. Cheap and side-effect-light otherwise, which is why it
+# is not in SIDE_EFFECTS: serialising it would stall hypotheses behind each other's reading.
+METRICS_WRITES = {'rank_metrics'}
+
 
 @dataclass
 class Deps:
@@ -262,3 +271,52 @@ async def check_mcp_tools(cfg: Config) -> None:
         missing = MCP_FULL - {tool.name for tool in await server.list_tools()}
     if missing:
         raise RuntimeError(f'MCP server is missing required tools: {", ".join(sorted(missing))}')
+
+
+class OwnedMetrics(WrapperToolset[Deps]):
+    """Name the run that a metrics artifact belongs to, rather than letting the model name it.
+
+    The server confines whatever `run_dir` it is given under its own artifact root, so a model
+    cannot escape with one. But it could still pass another hypothesis's name and write into its
+    record, or reuse one name for everything and make the rankings unattributable. The run is a
+    fact loam already knows, so loam supplies it and OVERWRITES anything the model sent.
+
+    A namespace, not a filesystem path: the server may be on another machine, where the
+    campaign's directory layout means nothing.
+    """
+
+    async def call_tool(self, name, tool_args, ctx, tool):
+        args = dict(tool_args)
+        if name in METRICS_WRITES:
+            run_id = PurePosixPath(ctx.deps.run_dir).name if ctx.deps.run_dir else 'no-run'
+            args['run_dir'] = f'{ctx.deps.ws.hypothesis_id}/{run_id}'
+        return await super().call_tool(name, args, ctx, tool)
+
+
+def metrics_tools(cfg: Config) -> AbstractToolset[Deps] | None:
+    """The choose-metrics toolset, or None when no metrics server is configured.
+
+    Every role that gets these gets ALL of them: both tools are advisory, neither spends compute,
+    and splitting them would mean a validator could be told to check a derivation it has no way
+    to rank afterwards.
+    """
+    if cfg.metrics is None:
+        return None
+    from pydantic_ai.mcp import MCPToolset
+
+    return OwnedMetrics(DynamicToolset(lambda ctx: MCPToolset(
+        cfg.metrics.client_url(), read_timeout=cfg.timeouts.tool
+    ).filtered(lambda ctx, tool: tool.name in METRICS_TOOLS), per_run_step=False))
+
+
+async def check_metrics_tools(cfg: Config) -> None:
+    """Fail at startup, not mid-round, if the metrics server lacks a tool the roles use."""
+    if cfg.metrics is None:
+        return
+    from pydantic_ai.mcp import MCPToolset
+
+    async with MCPToolset(cfg.metrics.client_url()) as server:
+        missing = METRICS_TOOLS - {tool.name for tool in await server.list_tools()}
+    if missing:
+        raise RuntimeError(
+            f'metrics server is missing required tools: {", ".join(sorted(missing))}')

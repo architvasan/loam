@@ -5,14 +5,14 @@ import asyncio
 import logging
 
 from .config import load
-from .launcher import managed_hpc_server
+from .launcher import managed_hpc_server, managed_metrics_server
 from .orchestrator import Campaign
 from .token_refresh import refresh_tokens
 
 
 async def main(config_path: str) -> None:
     cfg = load(config_path)
-    async with managed_hpc_server(cfg):
+    async with managed_hpc_server(cfg), managed_metrics_server(cfg):
         await refresh_tokens(cfg)  # after the allocation wait, which can outlive a token
         await Campaign(cfg).run(cfg.rounds)
 
