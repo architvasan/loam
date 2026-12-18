@@ -339,3 +339,87 @@ def test_no_discipline_vocabulary_leaks_into_the_engine():
         text = (SKILL / 'scripts' / 'core' / name).read_text().lower()
         hits = [w for w in banned if re.search(rf'\b{w}', text)]
         assert not hits, f'{name} mentions field term(s): {hits}'
+
+
+# --- the spiking adapter: the testbed where the answer is known -----------------------------
+
+spike = _load('spike_dynamics', 'scripts/adapters/spike_dynamics.py')
+SPIKING_HYPOTHESIS = (SKILL / 'examples' / 'spiking-hypothesis.txt').read_text()
+# Short runs and two replicates: enough to exercise every branch, fast enough for CI.
+FAST = {'replicates': 2, 't_end': 700.0}
+
+
+def test_the_adapters_candidates_survive_the_core_structural_check():
+    """An adapter that emits records the core refuses is an adapter that does not work."""
+    for cand in spike.candidates():
+        assert records.structural_problems(cand, SPIKING_HYPOTHESIS) == [], cand['id']
+
+
+def test_the_quantity_the_class_is_defined_by_is_marked_necessary():
+    necessary = [c['id'] for c in spike.candidates() if c.get('necessary')]
+    assert necessary == ['min_sustained_rate']
+
+
+def test_every_candidate_declares_the_one_sweep_they_all_share():
+    """They cost one sweep between them, and their agreement is one sweep agreeing with itself."""
+    assert {c['computed_from'] for c in spike.candidates()} == {spike.SWEEP}
+
+    report, _ = selection.analyse(SPIKING_HYPOTHESIS, spike.candidates())
+    assert report['set']['independent_evidence'] == 1
+    assert report['set']['cost'] == pytest.approx(1.0)
+    assert any('shared ancestry' in c for c in report['caveats'])
+
+
+def test_a_metric_below_its_floor_of_meaning_is_reported_constant_not_scored():
+    """isi_cv sits around 5e-7 on a deterministic orbit: not numerically degenerate, so the
+    core's noise-floor guard correctly declines to fire, yet 5e-7 is semantically zero for a
+    dimensionless coefficient of variation. Left alone it scored a between/within ratio of
+    2.06 -- enough to clear a --min-ratio of 2.0 and be ranked on. The floor is FIELD
+    knowledge and belongs here, not in the core.
+    """
+    out = spike.measure(['isi_cv'], **FAST)
+    entry = out['metrics']['isi_cv']
+
+    assert entry['ratio'] is None
+    assert 'CONSTANT' in entry['reason']
+
+
+def test_discrimination_is_re_measured_by_running_the_system():
+    """The thing the binder problem could never do: compute the separation ourselves rather
+    than importing whatever a paper reported."""
+    out = spike.measure(['min_sustained_rate', 'mean_rate'], **FAST)
+
+    assert out['axis'] == 'excitability_class'
+    assert out['true_class'] == {'class_i': 'I', 'class_ii': 'II'}
+    assert out['metrics']['min_sustained_rate']['ratio'] is not None
+
+
+def test_the_measured_separation_replaces_the_reported_one_and_both_stay_visible():
+    measured = spike.measure(['min_sustained_rate'], **FAST)
+    cand = next(c for c in spike.candidates(measured) if c['id'] == 'min_sustained_rate')
+    basis = cand['scores']['discrimination']['basis']
+
+    assert basis.startswith('MEASURED')
+    assert 'reported was' in basis
+
+
+def test_without_a_measurement_the_record_says_the_figure_is_a_placeholder():
+    cand = next(c for c in spike.candidates() if c['id'] == 'min_sustained_rate')
+    assert 'placeholder' in cand['scores']['discrimination']['basis']
+
+
+def test_a_metric_undefined_on_most_runs_is_not_silently_scored_zero():
+    """Returning None where a metric cannot be computed, rather than 0.0, is what stops an
+    undefined run from manufacturing a difference between the groups."""
+    empty = spike.fi_slope_near_onset([{'current': 40, 'repetitive': False,
+                                        'steady_rate_hz': None, 'isi': []}])
+    assert empty is None
+
+
+def test_the_adapter_names_a_floor_for_every_metric_it_offers():
+    """A metric with no declared floor is one whose round-off nobody has thought about."""
+    assert set(spike.FLOOR) == set(spike.METRICS)
+
+
+def test_unknown_metric_names_are_refused_by_the_cli():
+    assert spike.main(['--measure', '--metrics', 'not_a_metric']) == 2

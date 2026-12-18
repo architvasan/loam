@@ -270,3 +270,32 @@ def test_snr_top_measures_the_leader_s_margin_in_noise_units():
     out = discrimination.analyse_metric({'a': [1.00, 1.02], 'b': [0.90, 0.92], 'c': [0.5, 0.52]})
 
     assert out['snr_top'] == pytest.approx(0.1 / discrimination._sd([1.00, 1.02]), rel=0.3)
+
+
+# --- a metric that does not vary at all ------------------------------------------------------
+
+def test_a_constant_metric_cannot_be_ranked_on_floating_point_noise():
+    """Found on the spiking testbed: a metric identically zero in both groups scored ratio 2.06.
+
+    Both spreads were around 1e-17, so the exact-zero guard missed it, and noise divided by
+    noise is an ordinary-looking number -- enough to clear a --min-ratio of 2.0 and be ranked
+    on. The guard has to be relative to the metric's own magnitude.
+    """
+    out = discrimination.analyse_metric({
+        'a': [0.0, 1e-17, -2e-17],
+        'b': [3e-17, 0.0, 1e-17],
+    })
+
+    assert out['ratio'] is None
+    assert 'CONSTANT' in out['verdict']
+
+
+def test_a_tiny_but_real_signal_is_not_suppressed_as_noise():
+    """The guard must not swallow a metric that genuinely lives on a small scale."""
+    out = discrimination.analyse_metric({
+        'a': [1.0e-6, 1.05e-6, 0.98e-6],
+        'b': [5.0e-6, 5.1e-6, 4.9e-6],
+    })
+
+    assert out['ratio'] is not None
+    assert out['ratio'] > 1.0

@@ -1,0 +1,4 @@
+Class I and Class II excitability are distinguishable from spiking output alone. A Class I cell
+shows continuous frequency onset as the injected current crosses threshold, so arbitrarily low
+sustained firing rates exist; a Class II cell's rate jumps to a finite value at onset and low
+sustained rates do not occur at any current.

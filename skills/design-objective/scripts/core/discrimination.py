@@ -47,6 +47,12 @@ def _sd(xs: list[float]) -> float:
     return math.sqrt(sum((x - m) ** 2 for x in xs) / (len(xs) - 1))
 
 
+# Spread below this fraction of a metric's own magnitude is floating-point noise, not variation.
+# Well above double precision (~1e-16) so accumulated round-off counts as noise too, and far
+# below any real measurement, so a genuinely tiny but real signal is not suppressed.
+DEGENERATE = 1e-9
+
+
 def analyse_metric(by_design: dict[str, list[float]]) -> dict:
     """One metric. `by_design` maps a design id to its replicate measurements."""
     multi = {d: v for d, v in by_design.items() if len(v) >= 2}
@@ -78,6 +84,20 @@ def analyse_metric(by_design: dict[str, list[float]]) -> dict:
         out.update(ratio=None, icc=None,
                    verdict='within_sd is exactly 0 -- replicates are identical. Check that the '
                            'replicate key varies something real (a seed, a model, a sample).')
+        return out
+
+    # A metric that does not vary AT ALL still produces a finite ratio, because both spreads
+    # are floating-point noise and noise divided by noise is an ordinary-looking number. Found
+    # on a testbed where a metric was identically zero in both groups and scored 2.06 -- enough
+    # to clear a --min-ratio of 2.0 and be ranked on. Exact-zero checking misses this, because
+    # the spreads are around 1e-17 rather than 0. The guard has to be relative to the metric's
+    # own magnitude: a spread that small against values that size is not a measurement.
+    scale = max((abs(x) for v in by_design.values() for x in v), default=0.0)
+    if max(between, within) <= DEGENERATE * max(scale, 1.0):
+        out.update(ratio=None, icc=None,
+                   verdict=f'CONSTANT: this metric does not vary (spread <= {DEGENERATE:g} x its '
+                           f'own scale of {scale:g}). Any ratio here divides one floating-point '
+                           f'noise floor by another; it cannot rank anything.')
         return out
 
     out['ratio'] = round(between / within, 3)
