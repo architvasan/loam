@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""MCP server for choose-metrics: the engine, as tools an agent can call.
+
+Two tools, not one. A single `identify_metrics(hypothesis)` would do the reasoning inside the
+server, where it cannot be attributed to the agent that is supposed to be doing it -- and the
+whole point of requiring a derivation is that the AGENT must produce one. Decomposing forces it
+through the stages and makes its own reasoning the thing that gets checked.
+
+  check_derivation   what is wrong with these proposals, before any of them is scored.
+  rank_metrics       the set, written as an artifact so it can be cited.
+
+`rank_metrics` writes a file because a ranking that exists only as text in a model's context
+cannot be cited, and a claim that cites nothing cannot be accepted by a reviewer. The path is
+NOT taken on trust: whatever a caller passes is confined under the server's artifact root, so a
+model that invents a path writes inside the sandbox or not at all.
+
+The server's instructions are generated from SKILL.md rather than written here. Two copies of
+the same guidance diverge within a month and the drift is invisible because nothing compares
+them. Worth stating plainly: those instructions are ADVISORY. What an agent can do is decided
+by which tools exist, never by how firmly a prompt asks -- so anything that must not happen must
+not be a tool.
+
+    python3 mcp_server.py                 # stdio
+    CM_MCP_TRANSPORT=http CM_MCP_PORT=8100 python3 mcp_server.py
+
+Needs fastmcp with server support. The engine itself needs nothing.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import inspect as _inspect
+import json
+import os
+import sys
+from pathlib import Path
+
+from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
+from fastmcp.tools import Tool as _Tool
+
+_HERE = Path(__file__).resolve().parent
+_SKILL = _HERE.parent
+
+
+def _load(name: str, relpath: str):
+    spec = importlib.util.spec_from_file_location(name, _HERE / relpath)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules.setdefault(name, mod)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+records = _load('records', 'core/records.py')
+selection = _load('selection', 'core/selection.py')
+
+
+def _instructions() -> str:
+    """The server's guidance, taken from SKILL.md so there is exactly one copy of it."""
+    text = (_SKILL / 'SKILL.md').read_text()
+    if text.startswith('---'):
+        # Drop the YAML frontmatter; the body is the guidance.
+        parts = text.split('---', 2)
+        text = parts[2] if len(parts) > 2 else text
+    return text.strip()
+
+
+def _confined(root: Path, candidate: str) -> Path:
+    """Resolve `candidate` under `root`, refusing anything that escapes.
+
+    The model may pass a path and must not be able to choose where bytes land. Mirrors the
+    confinement loam's OwnedMCP applies to the HPC server's writing tools -- which does nothing
+    for a server it does not recognise, so a writing tool has to confine itself.
+    """
+    root = root.resolve()
+    target = (root / candidate).resolve() if candidate else root
+    if not (target == root or root in target.parents):
+        raise ToolError(f'{candidate!r} resolves outside the artifact root')
+    return target
+
+
+def _add_tolerant(server: FastMCP, fn) -> None:
+    """Register fn as a tool that drops unknown kwargs instead of rejecting the whole call.
+
+    Same reasoning as the hpc-deployment server: a weak model hallucinates an extra argument and
+    `additionalProperties: false` would reject everything. A call left short a REQUIRED argument
+    is answered with the accepted argument names rather than a bare TypeError, so the model can
+    correct itself instead of retrying the same mistake.
+    """
+    tool = _Tool.from_function(fn)
+    if isinstance(getattr(tool, 'parameters', None), dict):
+        tool.parameters['additionalProperties'] = True
+    sig = _inspect.signature(fn)
+    valid = set(sig.parameters)
+    needed = [n for n, p in sig.parameters.items()
+              if p.default is _inspect.Parameter.empty
+              and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
+    orig = tool.fn
+
+    async def _tolerant(**kwargs):
+        dropped = sorted(set(kwargs) - valid)
+        kept = {k: v for k, v in kwargs.items() if k in valid}
+        missing = [n for n in needed if n not in kept]
+        if missing:
+            raise ToolError(
+                f'{fn.__name__} needs {", ".join(missing)}. Accepted arguments: '
+                f'{", ".join(sorted(valid))}.'
+                + (f' Ignored: {", ".join(dropped)}.' if dropped else ''))
+        result = orig(**kept)
+        if _inspect.isawaitable(result):
+            result = await result
+        if dropped and isinstance(result, dict):
+            result['_ignored_arguments'] = dropped
+        return result
+
+    tool.fn = _tolerant
+    server.add_tool(tool)
+
+
+def create_server(artifact_root: str | Path | None = None) -> FastMCP:
+    """Build the server. A factory, so a test can hold one in memory with no socket."""
+    root = Path(artifact_root or os.environ.get('CM_ARTIFACT_ROOT') or Path.cwd())
+    root.mkdir(parents=True, exist_ok=True)
+
+    def check_derivation(hypothesis: str, candidates: list) -> dict:
+        """Report what is structurally wrong with each proposed metric, before scoring any.
+
+        Checks only that evidence EXISTS -- a citation that is not a placeholder, a stated basis
+        on every criterion, and a verbatim quoted span of the hypothesis. It does not grade the
+        reasoning. Call this first: a proposal refused here is one that `rank_metrics` would
+        exclude anyway, and the reasons say what to fix.
+        """
+        if not isinstance(candidates, list):
+            raise ToolError('candidates must be a list of candidate metric records')
+        out, ok = {}, []
+        for i, cand in enumerate(candidates):
+            if not isinstance(cand, dict):
+                out[f'candidate[{i}]'] = ['not an object']
+                continue
+            problems = records.structural_problems(cand, hypothesis)
+            cid = cand.get('id') or f'candidate[{i}]'
+            if problems:
+                out[cid] = problems
+            else:
+                ok.append(cid)
+        return {'admitted': sorted(ok), 'problems': out,
+                'required_fields': list(records.REQUIRED),
+                'criteria': {'decide_rank': list(records.PRIMARY),
+                             'breaks_ties_only': list(records.WITHIN_LAYER)},
+                'evidence_kinds': list(records.AGAINST)}
+
+    def rank_metrics(hypothesis: str, candidates: list, necessary: list | None = None,
+                     source_cost: dict | None = None, run_dir: str = '') -> dict:
+        """Select the metric SET for this hypothesis and write it where it can be cited.
+
+        Returns the report and the path of the artifact holding it. A metric marked necessary is
+        in the set whatever it scores, and a set missing one is reported incomplete rather than
+        ranked. Metrics declaring the same `computed_from` are charged once and counted once.
+        """
+        if not isinstance(candidates, list) or not candidates:
+            raise ToolError('candidates must be a non-empty list of candidate metric records')
+        try:
+            report, rc = selection.analyse(hypothesis, candidates, source_cost or {},
+                                           list(necessary or []))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ToolError(f'cannot rank these candidates: {type(exc).__name__}: {exc}') from exc
+
+        target_dir = _confined(root, run_dir)
+        target_dir.mkdir(parents=True, exist_ok=True)
+        n = len(list(target_dir.glob('choose-metrics-*.json')))
+        path = target_dir / f'choose-metrics-{n:03d}.json'
+        path.write_text(json.dumps({'hypothesis': hypothesis, **report}, indent=2) + '\n')
+
+        return {'artifact': str(path), 'complete': report['complete'], 'exit_code': rc,
+                'selected': [c['id'] for c in report['selected']],
+                'excluded': {e['id']: e['problems'] for e in report['excluded']},
+                'set': report['set'], 'caveats': report['caveats'],
+                'cite_this_path_in_any_claim_about_these_metrics': str(path)}
+
+    server = FastMCP(name='choose-metrics', instructions=_instructions(),
+                     on_duplicate='replace')
+    for fn in (check_derivation, rank_metrics):
+        _add_tolerant(server, fn)
+    return server
+
+
+def main() -> int:
+    transport = os.environ.get('CM_MCP_TRANSPORT', 'stdio')
+    server = create_server()
+    options = {}
+    if transport != 'stdio':
+        options = {'host': os.environ.get('CM_MCP_HOST', '127.0.0.1'),
+                   'port': int(os.environ.get('CM_MCP_PORT', '8100'))}
+    server.run(transport=transport, **options)
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
