@@ -372,6 +372,36 @@ def test_the_literature_tool_is_optional_and_not_a_startup_requirement():
     assert not METRICS_OPTIONAL & MCP_FULL
 
 
+def test_the_literature_tool_is_named_to_the_agent_only_when_it_exists():
+    """Naming a tool the agent has not been given is worse than saying nothing: the model tries
+    to call it, the call fails, and the turn is spent. The guidance follows the toolset."""
+    from types import SimpleNamespace
+
+    from loam.agents import metrics_guidance
+
+    without = metrics_guidance(SimpleNamespace(library_root=None))
+    with_lib = metrics_guidance(SimpleNamespace(library_root=Path('/somewhere')))
+
+    assert 'search_literature' not in without
+    assert 'search_literature' in with_lib
+    # The always-present pair is named either way, and stays advisory.
+    for text in (without, with_lib):
+        assert 'check_derivation' in text and 'rank_metrics' in text
+        assert 'advisory' in text and 'do not veto' in text
+
+
+def test_the_literature_tool_is_described_as_a_lead_not_a_citation():
+    """A paper the agent has not read is a candidate to check. Describing the return as a
+    citation invites a CLAIM that cites something nobody opened."""
+    from types import SimpleNamespace
+
+    from loam.agents import metrics_guidance
+
+    text = metrics_guidance(SimpleNamespace(library_root=Path('/somewhere')))
+
+    assert 'not a citation you have read' in text
+
+
 @pytest.mark.anyio
 async def test_a_tool_that_cannot_work_is_not_declared(tmp_path):
     """A declared tool that always fails costs a weak model a whole round to discover, and

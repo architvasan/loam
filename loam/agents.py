@@ -61,6 +61,26 @@ def read_skill(ctx: RunContext[Deps], name: str, file: str | None = None) -> str
     return result
 
 
+def metrics_guidance(metrics) -> str:
+    """What the agents are told about the metrics tools.
+
+    Advisory on purpose: these tools report, they do not veto, because a structural check that
+    could kill a hypothesis would cost more good hypotheses than it saves bad ones. The
+    literature clause appears only when a library is actually configured -- naming a tool the
+    agent has not been given is worse than silence, because the model will try to call it.
+    """
+    text = ('CHOOSING METRICS: before committing compute to measuring a hypothesis, settle '
+            'WHICH metrics evaluate it. `check_derivation` reports what is structurally '
+            'missing from a set of proposed metrics; `rank_metrics` selects the set and '
+            'writes it where it can be cited. The server returns the choose-metrics '
+            'instructions -- follow them. Both are advisory: they report, they do not veto, '
+            'and neither spends compute.')
+    if metrics.library_root is not None:
+        text += (' `search_literature` proposes metrics from papers rather than from memory; '
+                 'what it returns is a candidate to check, not a citation you have read.')
+    return text
+
+
 def build(cfg: Config) -> Agents:
     agents: Agents  # bound below; `delegate` reaches the code-generator through it
 
@@ -86,13 +106,7 @@ def build(cfg: Config) -> Agents:
                              + (f'\nYOUR RUN DIRECTORY (write only here): {ctx.deps.run_dir}' if ctx.deps.run_dir else '')
                              + (f'\nENVIRONMENT SETUP:\n{ex.setup}' if ex.setup else ''))
             if cfg.metrics is not None and ctx.deps:
-                parts.append(
-                    'CHOOSING METRICS: before committing compute to measuring a hypothesis, settle '
-                    'WHICH metrics evaluate it. `check_derivation` reports what is structurally '
-                    'missing from a set of proposed metrics; `rank_metrics` selects the set and '
-                    'writes it where it can be cited. The server returns the choose-metrics '
-                    'instructions -- follow them. Both are advisory: they report, they do not veto, '
-                    'and neither spends compute.')
+                parts.append(metrics_guidance(cfg.metrics))
             return '\n\n'.join(parts)
 
         # Every tool that touches the world is wrapped, so its failures reach the model, not the run.
