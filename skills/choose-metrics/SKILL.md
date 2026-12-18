@@ -124,3 +124,35 @@ evidence, and a high-ranking metric with weak evidence is a well-formed proposal
 It also cannot see a confound. A metric can separate two groups perfectly while measuring
 something other than what you care about, and the separation will look like success. Only ground
 truth catches that, which is why the first adapter is a testbed that has some.
+
+## What the testbed has shown so far
+
+Three results, from running the spiking adapter against known answers:
+
+**A measurement artifact can masquerade as a bad metric.** `min_sustained_rate` -- the quantity
+the excitability class is *defined* by -- first measured a between/within ratio of only 4.6,
+because a fixed current grid meant parameter jitter changed which grid point was the first
+firing one, so the within-group spread was measuring the grid. Bisecting each run's own onset
+and anchoring the sweep to it took the same metric to **18.6**. The loop worked: it flagged the
+metric, investigation found the measurement at fault, and fixing the measurement fixed the
+metric.
+
+**A confound survives better measurement.** `rheobase` scored highest both before and after
+refinement (32 then 39). It is not measuring excitability class at all -- the two published
+parameter sets simply differ in threshold current for unrelated reasons. No amount of
+measurement care removes this, because nothing is wrong with the measurement. Only noticing it
+helps, and only ground truth makes it noticeable. **Discrimination is not relevance**, and a
+ranking that leans on measured separation alone will prefer the confound.
+
+**Refining a measurement can change what a metric means.** `mean_rate` went from 0.72 to 19.5
+and `fi_slope_global` from 6.0 to 32.2 -- not because they improved, but because anchoring the
+sweep to onset converted them from absolute-current metrics into relative-to-threshold ones. A
+metric's score is only comparable across runs that measured it the same way, and improving a
+protocol invalidates the scores collected under the old one.
+
+A fourth, about the testbed's own limit: calling firing repetitive needs three spikes, so a run
+of length T cannot observe a rate below 3/T -- 0.75 Hz at the 4 s runs used above. Class I's
+defining property is that arbitrarily low rates exist, and the measured minimum of 1.8-2.0 Hz
+sits uncomfortably close to that floor. Part of that number is a statement about how long anyone
+was willing to run, not about the cell. The onset search reports the floor alongside the onset
+for that reason.

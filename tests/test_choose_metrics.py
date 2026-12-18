@@ -423,3 +423,38 @@ def test_the_adapter_names_a_floor_for_every_metric_it_offers():
 
 def test_unknown_metric_names_are_refused_by_the_cli():
     assert spike.main(['--measure', '--metrics', 'not_a_metric']) == 2
+
+
+# --- the measurement artifact, and what refinement can and cannot fix -----------------------
+
+def test_onset_is_found_by_bisection_within_tolerance():
+    found = spike.find_onset('class_i', t_end=3000.0, dt=0.05, tol=0.5,
+                             bracket=(30.0, 60.0))
+    assert found['onset'] == pytest.approx(40.0, abs=1.5)
+
+
+def test_a_bracket_that_misses_the_onset_is_reported_not_guessed():
+    """Returning a number from a bracket that does not contain a threshold would put a
+    fabricated onset into every metric anchored to it."""
+    too_low = spike.find_onset('class_i', t_end=1500.0, dt=0.05, bracket=(10.0, 20.0))
+    too_high = spike.find_onset('class_i', t_end=1500.0, dt=0.05, bracket=(50.0, 60.0))
+
+    assert too_low['onset'] is None and 'not firing' in too_low['reason']
+    assert too_high['onset'] is None and 'already firing' in too_high['reason']
+
+
+def test_the_observable_rate_floor_is_reported_with_the_onset():
+    """Three spikes are needed to call firing repetitive, so a run of length T cannot observe a
+    rate below 3/T. Class I's defining property is that arbitrarily low rates exist, so near
+    onset the measured threshold is partly a statement about run length -- which has to be on
+    the record, not inferred by whoever reads the number.
+    """
+    found = spike.find_onset('class_i', t_end=4000.0, dt=0.05, tol=1.0)
+    assert found['observable_rate_floor_hz'] == pytest.approx(0.75)
+
+
+def test_anchoring_the_sweep_to_each_runs_own_onset_is_recorded_as_such():
+    out = spike.measure(['rheobase'], replicates=2, t_end=1200.0, refine=True)
+
+    assert out['current_grid'] == "anchored to each run's own onset"
+    assert set(out['onsets']) == {'class_i', 'class_ii'}

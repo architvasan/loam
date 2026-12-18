@@ -82,6 +82,46 @@ def _sweep(param_set, currents, t_end, dt, perturb=None):
     return ml.fi_curve(param_set, currents, t_end=t_end, dt=dt, perturb=perturb)
 
 
+# Where the sweep sits RELATIVE to each run's own onset current, once that onset is found.
+# A fixed absolute grid is what produced the artifact this exists to remove: jitter moves the
+# threshold, so a fixed grid changes which point is the first firing one, and the resulting
+# within-group spread measures the grid rather than the cell.
+ONSET_OFFSETS = (0.0, 1.0, 2.0, 4.0, 8.0, 12.0)
+
+# Bracket to search for the onset current. Wide enough to contain both sets' thresholds under
+# jitter, and the search reports rather than assumes when a bracket does not contain one.
+ONSET_BRACKET = {'class_i': (30.0, 60.0), 'class_ii': (70.0, 110.0)}
+
+
+def find_onset(param_set, t_end, dt, perturb=None, tol=0.25, bracket=None):
+    """Least current producing repetitive firing, by bisection. None if the bracket misses it.
+
+    Costs about log2(width/tol) runs -- eight or so -- which is cheaper than a grid fine enough
+    to locate the threshold to the same precision.
+
+    One measurement limit this exposes rather than hides: `repetitive` needs three spikes, so a
+    run of length T cannot observe a rate below 3/T. Class I's defining property is that
+    arbitrarily low rates exist, which means arbitrarily long runs are needed to see them. Near
+    onset the measured threshold is therefore partly a statement about `t_end`, and the floor it
+    implies is returned alongside it so nobody reads the number as a property of the cell alone.
+    """
+    lo, hi = bracket or ONSET_BRACKET[param_set]
+    if ml.simulate(param_set, lo, t_end=t_end, dt=dt, perturb=perturb)['repetitive']:
+        return {'onset': None, 'reason': f'already firing at the bracket floor {lo}'}
+    if not ml.simulate(param_set, hi, t_end=t_end, dt=dt, perturb=perturb)['repetitive']:
+        return {'onset': None, 'reason': f'not firing at the bracket ceiling {hi}'}
+    while hi - lo > tol:
+        mid = (lo + hi) / 2.0
+        if ml.simulate(param_set, mid, t_end=t_end, dt=dt, perturb=perturb)['repetitive']:
+            hi = mid
+        else:
+            lo = mid
+    return {'onset': round(hi, 4), 'tol': tol,
+            'observable_rate_floor_hz': round(3000.0 / t_end, 4),
+            'floor_note': 'three spikes are needed to call firing repetitive, so no rate below '
+                          'this is observable at this run length, whatever the cell does'}
+
+
 # --- the candidate metrics ------------------------------------------------------------------
 # Each takes one f-I sweep and returns a number, or None when the sweep cannot support it.
 # Returning None rather than 0.0 matters: a metric that is undefined on a run is missing, not
@@ -160,7 +200,7 @@ METRICS = {
 
 
 def measure(metrics=None, replicates: int = 3, t_end: float = 3000.0, dt: float = 0.05,
-            seed: int = 0, currents=None) -> dict:
+            seed: int = 0, currents=None, refine: bool = False) -> dict:
     """Run both classes with jittered replicates and measure how well each metric separates.
 
     The axis is the excitability class, which is the thing the hypothesis is about. Within-group
@@ -175,12 +215,19 @@ def measure(metrics=None, replicates: int = 3, t_end: float = 3000.0, dt: float 
                'class_ii': currents or [86, 88, 89, 91, 93, 96, 100]}
 
     by_design: dict[str, dict[str, list[float]]] = {m: {} for m in metrics}
-    truth = {}
+    truth, onsets = {}, {}
     for param_set, window in windows.items():
         truth[param_set] = ml.SETS[param_set]['_class']
         for rep in range(replicates):
             perturb = {p: 1.0 + rng.uniform(-JITTER, JITTER) for p in JITTER_PARAMS} \
                 if rep else {}
+            if refine:
+                found = find_onset(param_set, t_end, dt, perturb)
+                if found['onset'] is None:
+                    onsets.setdefault(param_set, []).append(found)
+                    continue
+                onsets.setdefault(param_set, []).append(found)
+                window = [round(found['onset'] + d, 4) for d in ONSET_OFFSETS]
             fi = _sweep(param_set, window, t_end, dt, perturb)
             for name in metrics:
                 value = METRICS[name](fi)
@@ -188,7 +235,11 @@ def measure(metrics=None, replicates: int = 3, t_end: float = 3000.0, dt: float 
                     by_design[name].setdefault(param_set, []).append(float(value))
 
     out = {'axis': 'excitability_class', 'true_class': truth, 'replicates': replicates,
-           't_end': t_end, 'jitter': JITTER, 'windows': windows, 'metrics': {}}
+           't_end': t_end, 'jitter': JITTER, 'metrics': {},
+           'current_grid': 'anchored to each run\'s own onset' if refine else 'fixed absolute',
+           'windows': ('per-run, see onsets' if refine else windows)}
+    if refine:
+        out['onsets'] = onsets
     for name in metrics:
         groups = by_design[name]
         if len(groups) < 2 or any(len(v) < 2 for v in groups.values()):
@@ -273,6 +324,8 @@ def main(argv=None):
     p.add_argument('--replicates', type=int, default=3)
     p.add_argument('--t-end', type=float, default=3000.0)
     p.add_argument('--seed', type=int, default=0)
+    p.add_argument('--refine', action='store_true',
+                   help="bisect each run's own onset and anchor the sweep to it")
     a = p.parse_args(argv)
 
     names = [m for m in a.metrics.split(',') if m] or None
@@ -280,7 +333,8 @@ def main(argv=None):
         print(f'unknown metric; choose from {", ".join(sorted(METRICS))}', file=sys.stderr)
         return 2
 
-    measured = measure(names, a.replicates, a.t_end, seed=a.seed) if a.measure else None
+    measured = (measure(names, a.replicates, a.t_end, seed=a.seed, refine=a.refine)
+                if a.measure else None)
     if a.candidates:
         print(json.dumps({'candidates': candidates(measured)}, indent=2))
     elif measured:
