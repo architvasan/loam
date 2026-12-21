@@ -344,6 +344,23 @@ def test_the_immune_regulation_campaign_config_loads_from_a_bare_clone():
     assert metrics_tools(cfg) is not None
 
 
+@pytest.mark.parametrize('example', ['immune-regulation.yaml', 'excitability-class.yaml'])
+def test_a_shipped_example_never_points_jnana_root_at_its_own_state(example):
+    """jnana_root goes on sys.path: it is a Jnana CHECKOUT, while the hypothesis pool is written
+    under state_dir as jnana.json. Both of these examples first shipped naming a path under
+    state_dir, which loads fine and then dies at round 1 with `No module named 'jnana'` -- after
+    the metrics server has started, so it reads as a metrics failure. Nothing else catches it:
+    loading does not import Jnana, and no test here runs a tournament."""
+    import yaml
+
+    raw = yaml.safe_load(
+        (Path(__file__).resolve().parent.parent / 'examples' / example).read_text())
+    root, state = str(raw['tournament']['jnana_root']), str(raw['state_dir'])
+
+    assert not root.startswith(state), f'jnana_root is under state_dir: {root}'
+    assert 'jnana.json' not in root, 'jnana_root is a directory, not the pool file'
+
+
 def test_the_immune_regulation_goal_names_its_confound_and_demands_a_direction():
     """Two things the objective has to say for the campaign to be checkable: which metric will
     look like the answer without being it, and that 'immune regulation' is directionally
