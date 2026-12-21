@@ -84,7 +84,7 @@ def analyse(values: dict[str, list[float]], claim: str,
     missing = [g for g in (a, b) if not values.get(g)]
     if missing:
         return {'verdict': 'no_data', 'reason': f'no measurements for {", ".join(missing)}',
-                'covered': False, 'separated': False, 'oriented': False, 'margin_sd': 0.0}
+                'covered': False, 'separated': False, 'oriented': False, 'margin_sd': None}
 
     va, vb = values[a], values[b]
     out = {'claim': claim, 'groups': {a: len(va), b: len(vb)}}
@@ -131,15 +131,29 @@ def analyse(values: dict[str, list[float]], claim: str,
     out['separated'] = separated
     out['oriented'] = oriented
 
-    # 3. ORIENTED -- scaled by the spread where the claim lives, not the whole sweep.
+    # 3. How big is the gap COMPARED WITH the scatter where the claim lives, not over the whole
+    # sweep. This is reported, never rewarded, and it is undefined more often than it looks: a
+    # spread needs at least two points per group inside the contrast region. An earlier version
+    # divided by `or 1e-12` when there were fewer, which turned a single sample per region into a
+    # margin of 8.5e12 sigma -- maximal confidence manufactured from one point, by the same reward
+    # instrument that exists to catch exactly that. Unknown is reported as None, not as a number.
     near = {}
     for g, vals in ((a, va), (b, vb)):
         pts = (regions or {}).get(g) or []
         span = (contrast_region or {}).get(g)
         near[g] = ([v for v, c in zip(vals, pts) if span and span[0] <= c <= span[1]]
                    if pts and len(pts) == len(vals) else vals)
-    pooled = (_sd(near[a] or va) ** 2 + _sd(near[b] or vb) ** 2) ** 0.5 or 1e-12
-    out['margin_sd'] = gap / pooled
+    out['margin_points'] = {g: len(near[g]) for g in (a, b)}
+    if min(len(near[a]), len(near[b])) < 2:
+        out['margin_sd'] = None
+        out['margin_sd_reason'] = ('a spread needs two or more points per group inside the '
+                                   'contrast region; this measurement has '
+                                   f'{min(len(near[a]), len(near[b]))}')
+    else:
+        pooled = (_sd(near[a]) ** 2 + _sd(near[b]) ** 2) ** 0.5
+        out['margin_sd'] = (gap / pooled) if pooled > 0 else None
+        if out['margin_sd'] is None:
+            out['margin_sd_reason'] = 'every sampled value in the contrast region is identical'
 
     if not covered:
         out['verdict'] = 'unreachable_window'

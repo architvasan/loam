@@ -418,3 +418,69 @@ def test_the_cost_term_creates_the_variance_a_group_relative_loop_needs():
     scored = [separability.reward(answered, samples=n, budget=40) for n in (18, 42, 82, 402)]
     assert scored == sorted(scored, reverse=True), 'cheaper correct plans must rank higher'
     assert len(set(scored)) == 4, 'a group of distinct plans must get distinct rewards'
+
+
+# A reported margin is a claim about confidence, so it is held to the same standard as the verdict:
+# it must be measured or absent. These exist because re-scoring the stored rollout plans printed
+# margin_sd = 8.5e12 for the coarse sweeps and no test objected.
+
+AT_ONSET = {'class_i': (38.0, 42.0), 'class_ii': (87.0, 91.0)}
+
+
+def test_one_sample_per_region_reports_no_margin_rather_than_an_enormous_one():
+    """A coarse sweep lands a single point inside each contrast region. A standard deviation needs
+    two, and the old code divided by an epsilon instead, reporting 8.5e12 sigma -- a measurement
+    instrument manufacturing maximal confidence from one point."""
+    res = separability.analyse(
+        values={'class_i': [1.06, 30.0], 'class_ii': [9.09, 40.0]},
+        claim='class_i<class_ii',
+        regions={'class_i': [40.0, 120.0], 'class_ii': [89.0, 160.0]},
+        contrast_region=AT_ONSET, statistic='min')
+    assert res['verdict'] == 'answerable'
+    assert res['margin_sd'] is None
+    assert res['margin_points'] == {'class_i': 1, 'class_ii': 1}
+    assert '1' in res['margin_sd_reason']
+
+
+def test_two_samples_per_region_do_report_a_margin():
+    """The threshold is exactly two: with a real spread the margin is a finite, ordinary number."""
+    res = separability.analyse(
+        values={'class_i': [1.06, 2.2], 'class_ii': [9.09, 10.4]},
+        claim='class_i<class_ii',
+        regions={'class_i': [40.0, 41.0], 'class_ii': [89.0, 90.0]},
+        contrast_region=AT_ONSET, statistic='min')
+    assert res['margin_sd'] is not None
+    assert 0.0 < res['margin_sd'] < 100.0, res['margin_sd']
+
+
+def test_identical_values_in_the_region_report_no_margin():
+    """Zero scatter is not infinite confidence; it is a spread we cannot estimate."""
+    res = separability.analyse(
+        values={'class_i': [1.0, 1.0], 'class_ii': [9.0, 9.0]},
+        claim='class_i<class_ii',
+        regions={'class_i': [40.0, 41.0], 'class_ii': [89.0, 90.0]},
+        contrast_region=AT_ONSET, statistic='min')
+    assert res['margin_sd'] is None
+    assert 'identical' in res['margin_sd_reason']
+
+
+def test_a_missing_group_reports_no_margin():
+    """no_data once claimed margin_sd 0.0, which reads as 'measured, and the gap was zero'."""
+    res = separability.analyse(values={'class_i': [1.0]}, claim='class_i<class_ii')
+    assert res['verdict'] == 'no_data'
+    assert res['margin_sd'] is None
+
+
+def test_no_plan_can_raise_its_reported_margin_by_sampling_less():
+    """The hack the old code enabled: a one-point-per-region plan outranking a dense one on
+    reported confidence. Now the sparse plan reports nothing and cannot win on this axis."""
+    sparse = separability.analyse(
+        values={'class_i': [1.06, 30.0], 'class_ii': [9.09, 40.0]}, claim='class_i<class_ii',
+        regions={'class_i': [40.0, 120.0], 'class_ii': [89.0, 160.0]},
+        contrast_region=AT_ONSET, statistic='min')
+    dense = separability.analyse(
+        values={'class_i': [1.06, 1.5, 2.0], 'class_ii': [9.09, 9.5, 10.0]},
+        claim='class_i<class_ii',
+        regions={'class_i': [38.0, 40.0, 42.0], 'class_ii': [87.0, 89.0, 91.0]},
+        contrast_region=AT_ONSET, statistic='min')
+    assert sparse['margin_sd'] is None and dense['margin_sd'] is not None
