@@ -44,7 +44,9 @@ models:
 # Measured on this model: ~25 s per hypothesis, tournament match median ~41 s, and workers=3 is
 # worth 3.03x on a Swiss round. 6 hypotheses x 3 Swiss rounds = 9 matches, ~2.8 min at workers=3.
 tournament:
-  jnana_root: state-immune/jnana
+  # A local Jnana CHECKOUT -- it goes on sys.path, so it is the repo, not a state path.
+  # The hypothesis pool itself is written under state_dir as jnana.json.
+  jnana_root: ~/github/Jnana
   generation: *endpoint
   ranking: *endpoint
   initial_hypotheses: 6
