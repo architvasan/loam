@@ -31,20 +31,30 @@ from pathlib import Path, PurePosixPath
 
 logger = logging.getLogger('loam')
 
-# What must never leave this machine. Same shape as the check run before pushing to the public
-# upstream: a match is HELD BACK and recorded as withheld, never dropped silently -- a record with
-# an invisible hole in it is worse than no record.
-SCRUB = (
-    r'/Users/[A-Za-z0-9._-]+',
+# Two different problems, so two different answers. Measured on the first local run: withholding
+# everything that matched cost 10 of 13 snippets, because a laptop campaign's own workdir and
+# skills live under /Users -- the record kept the science out and the paths were all it was
+# protecting against. A home path is the MACHINE's, not the science's, so it is rewritten and the
+# code is kept. A credential cannot be rewritten into something safe, and its mere presence is the
+# signal, so that still holds the file back.
+REDACT = (
+    (r'/Users/[^/\s"\']+', '$HOME'),
+    (r'/home/[^/\s"\']+', '$HOME'),
+)
+WITHHOLD = (
     r'-----BEGIN [A-Z ]*PRIVATE KEY-----',
     r'\b(?:gh[pousr]|github_pat)_[A-Za-z0-9_]{20,}\b',
     r'\bAKIA[0-9A-Z]{16}\b',
     r'\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b',
 )
+SCRUB = WITHHOLD        # kept: callers that only ask "is this safe to store as-is"
 
 # Arguments that carry code, by tool. run_batch names a script written by an earlier write_files,
 # so its path is recorded rather than its bytes -- the bytes are already captured.
-CODE_ARGS = {'run_code': 'payload', 'write_files': 'files', 'run_batch': 'script_path'}
+# `run_shell` is local mode's executor: a shell command rather than a python payload, but just as
+# much the thing that ran, so it is captured on the same terms.
+CODE_ARGS = {'run_code': 'payload', 'write_files': 'files', 'run_batch': 'script_path',
+             'run_shell': 'command'}
 
 
 def _now() -> str:
@@ -56,8 +66,21 @@ def _sha(text: str) -> str:
 
 
 def withheld(text: str) -> list[str]:
-    """Which scrub patterns this text matches. Empty means it is safe to store."""
-    return [p for p in SCRUB if re.search(p, text)]
+    """Which WITHHOLD patterns this text matches. Empty means it may be stored."""
+    return [p for p in WITHHOLD if re.search(p, text)]
+
+
+def redact(text: str) -> tuple[str, list[str]]:
+    """Rewrite what identifies the machine, and say what was rewritten.
+
+    Returns the text to store and the patterns applied. Redaction keeps the code -- the adapter
+    invoked and its arguments -- which is the part a provenance record exists to hold."""
+    applied = []
+    for pattern, replacement in REDACT:
+        text, n = re.subn(pattern, replacement, text)
+        if n:
+            applied.append(pattern)
+    return text, applied
 
 
 def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -96,34 +119,40 @@ class Provenance:
                 for path, text in (args.get('files') or {}).items():
                     safe = PurePosixPath(str(path)).name or 'file'
                     files[f'{n:03d}-write_files/{safe}'] = str(text)
+            elif name == 'run_shell':
+                files[f'{n:03d}-run_shell.sh'] = str(args['command'])
             elif name == 'run_batch':
                 files[f'{n:03d}-run_batch.txt'] = f"script_path: {args['script_path']}\n"
 
-            written = {}
+            written, cleaned = {}, {}
             for rel, text in files.items():
                 hits = withheld(text)
                 if hits:
                     held[rel] = hits
                     continue
+                text, applied = redact(text)
+                if applied:
+                    cleaned[rel] = applied
                 target = out / rel
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(text)
                 written[rel] = _sha(text)
 
             self._manifest(out, name, n, hypothesis_id, run_id, round_no,
-                           instruction, written, held)
+                           instruction, written, held, cleaned)
             self._commit(f'{self.campaign}: {hypothesis_id[:8]} {run_id} call {n:03d} ({name})')
         except Exception as exc:                                  # never costs a round
             logger.warning('provenance capture failed (%s); continuing: %r', name, exc)
 
     def _manifest(self, out: Path, name: str, n: int, hypothesis_id: str, run_id: str,
-                  round_no: int, instruction: str, written: dict, held: dict) -> None:
+                  round_no: int, instruction: str, written: dict, held: dict,
+                  cleaned: dict | None = None) -> None:
         path = out / 'manifest.json'
         doc = json.loads(path.read_text()) if path.is_file() else {
             'campaign': self.campaign, 'hypothesis_id': hypothesis_id, 'run_id': run_id,
             'round': round_no, 'instruction': instruction, 'calls': []}
         doc['calls'].append({'n': n, 'tool': name, 'captured_at': _now(),
-                             'sha256': written, 'withheld': held})
+                             'sha256': written, 'withheld': held, 'redacted': cleaned or {}})
         path.write_text(json.dumps(doc, indent=2, sort_keys=True) + '\n')
 
     def _commit(self, message: str) -> None:

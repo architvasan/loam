@@ -94,6 +94,21 @@ class Resilient(WrapperToolset[Deps]):
 
 
 @dataclass
+class Captured(WrapperToolset[Deps]):
+    """Record what a LOCAL run executes. Local mode has no MCP server, so OwnedMCP never sees it:
+    the tools are plain functions and `run_shell` is the executor. This adds the same
+    before-it-runs record and nothing else -- it rewrites no argument and vetoes no call."""
+
+    prov: object | None = None
+
+    async def call_tool(self, name, tool_args, ctx, tool):
+        if self.prov is not None:
+            self.prov.capture(name, dict(tool_args), ctx.deps.ws.hypothesis_id,
+                              PurePosixPath(ctx.deps.run_dir).name, ctx.deps.round)
+        return await super().call_tool(name, tool_args, ctx, tool)
+
+
+@dataclass
 class OwnedMCP(WrapperToolset[Deps]):
     """Confine MCP calls to this hypothesis's workspace, and save a receipt for every batch submitted,
     so its validator can poll it later, even if the code-generator that submitted it crashed.
@@ -273,7 +288,8 @@ def execution_tools(cfg: Config, full: bool, prov: object | None = None) -> Abst
             cfg.execution.mcp_url, read_timeout=cfg.timeouts.tool
         ).filtered(lambda ctx, tool: tool.name in allowed), per_run_step=False),
             prov=prov).prepared(prepare_execution_tools)
-    return FunctionToolset([read_file, list_dir] + ([write_files, run_shell] if full else [])).prepared(prepare_execution_tools)
+    local = FunctionToolset([read_file, list_dir] + ([write_files, run_shell] if full else []))
+    return (Captured(local, prov=prov) if prov is not None else local).prepared(prepare_execution_tools)
 
 
 async def check_mcp_tools(cfg: Config) -> None:
