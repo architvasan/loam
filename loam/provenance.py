@@ -20,11 +20,14 @@ tree or a ref, so two running at once cannot fight over either.
 """
 from __future__ import annotations
 
+import atexit
 import hashlib
 import json
 import logging
 import re
 import subprocess
+import threading
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
@@ -97,7 +100,10 @@ class Provenance:
     campaign: str
     remote: str = 'origin'
     push_enabled: bool = True
+    push_interval: float = 300.0
     _seq: dict[str, int] = field(default_factory=dict)
+    _last_push: float = field(default=0.0)
+    _pushing: threading.Lock = field(default_factory=threading.Lock)
 
     # --- capture ------------------------------------------------------------------------------
 
@@ -141,6 +147,7 @@ class Provenance:
             self._manifest(out, name, n, hypothesis_id, run_id, round_no,
                            instruction, written, held, cleaned)
             self._commit(f'{self.campaign}: {hypothesis_id[:8]} {run_id} call {n:03d} ({name})')
+            self.maybe_push()
         except Exception as exc:                                  # never costs a round
             logger.warning('provenance capture failed (%s); continuing: %r', name, exc)
 
@@ -163,6 +170,38 @@ class Provenance:
 
     # --- durability ---------------------------------------------------------------------------
 
+    def maybe_push(self) -> None:
+        """Push on the interval, off the critical path, never twice at once.
+
+        Captured code that only exists on this laptop is not a record of anything. The push is the
+        durability half and it was written, validated in config, and never called: two campaigns
+        completed with 12 and 70 local commits and nothing on the remote, which no test caught
+        because the capture tests only ever read the worktree.
+
+        It runs in a daemon thread because a round must never wait on a network, and under a
+        non-blocking lock because the interval can elapse again while a slow push is still going.
+        A failure is logged and retried at the next interval; the local commits are already safe."""
+        if not self.push_enabled:
+            return
+        now = time.monotonic()
+        if now - self._last_push < self.push_interval:
+            return
+        if not self._pushing.acquire(blocking=False):
+            return                                                # one already in flight
+        self._last_push = now
+
+        def _run():
+            # push() already swallows its own failures, but the thread catches too: "never costs
+            # a round" must not depend on another method keeping that promise for it.
+            try:
+                self.push()
+            except Exception as exc:
+                logger.warning('provenance push thread failed; will retry: %r', exc)
+            finally:
+                self._pushing.release()
+
+        threading.Thread(target=_run, name='provenance-push', daemon=True).start()
+
     def push(self) -> bool:
         """Push the branch. Never raises; False means it did not land and will be retried."""
         if not self.push_enabled:
@@ -178,6 +217,9 @@ class Provenance:
             return False
 
     def close(self) -> None:
+        """The last push. Registered with atexit by `for_campaign`, because nothing else owns this
+        object: `build(cfg)` creates it and returns the agents, so there is no campaign-end hook
+        to hang it on. atexit cannot cost a round -- it runs after the campaign is over."""
         self.push()
 
 
@@ -195,8 +237,11 @@ def for_campaign(cfg) -> Provenance | None:
                               f'refs/heads/{branch}', check=False).returncode
             _git(repo, 'worktree', 'add', *(() if exists else ('-b', branch)),
                  str(tree), *((branch,) if exists else ()))
-        return Provenance(worktree=tree, branch=branch, campaign=campaign,
-                          remote=pc.remote, push_enabled=pc.push)
+        prov = Provenance(worktree=tree, branch=branch, campaign=campaign,
+                          remote=pc.remote, push_enabled=pc.push,
+                          push_interval=pc.push_interval)
+        atexit.register(prov.close)
+        return prov
     except Exception as exc:
         logger.warning('provenance unavailable (%r); the campaign runs without it', exc)
         return None

@@ -202,3 +202,119 @@ def test_the_local_wrapper_records_without_changing_the_call(tmp_path):
     assert out == 'ok'
     assert forwarded['args'] == sent, 'the wrapper must forward the call unchanged'
     assert (p.worktree / 'hyp-1' / 'r001-01' / '001-run_shell.sh').exists()
+
+
+# --- durability: the push half, which was dead code through two whole campaigns ----------------
+
+def _recorder(tmp_path: Path) -> Provenance:
+    """Like _prov, but with pushing ENABLED: these tests are about the push."""
+    prov = _prov(tmp_path)
+    prov.push_enabled = True
+    return prov
+
+
+def _settle(seconds: float = 5.0) -> None:
+    """Join the daemon push thread so an assertion does not race it."""
+    import threading
+    for t in threading.enumerate():
+        if t.name == 'provenance-push':
+            t.join(timeout=seconds)
+
+
+def test_the_interval_push_actually_fires(tmp_path, monkeypatch):
+    """Two campaigns finished with every snippet committed locally and nothing on the remote,
+    because nothing ever called push(). The capture tests all read the worktree, so none noticed."""
+    prov = _recorder(tmp_path)
+    calls = []
+    monkeypatch.setattr(prov, 'push', lambda: calls.append(1) or True)
+    prov.push_interval = 0.0                       # every capture is past the interval
+    prov.capture('run_shell', {'command': 'echo one'}, 'h1', 'r001', 1)
+    _settle()
+    assert calls, 'a capture past the interval must push'
+
+
+def test_a_push_is_not_repeated_inside_the_interval(tmp_path, monkeypatch):
+    prov = _recorder(tmp_path)
+    calls = []
+    monkeypatch.setattr(prov, 'push', lambda: calls.append(1) or True)
+    prov.push_interval = 3600.0
+    for i in range(3):
+        prov.capture('run_shell', {'command': f'echo {i}'}, 'h1', 'r001', 1)
+    _settle()
+    assert len(calls) <= 1, f'pushed {len(calls)} times inside one interval'
+
+
+def test_a_push_never_blocks_the_round(tmp_path, monkeypatch):
+    """The push runs in a daemon thread: a hung network must not hold up a capture."""
+    import threading
+    started = threading.Event()
+    release = threading.Event()
+
+    def _slow():
+        started.set()
+        release.wait(timeout=10)
+        return True
+
+    prov = _recorder(tmp_path)
+    monkeypatch.setattr(prov, 'push', _slow)
+    prov.push_interval = 0.0
+    prov.capture('run_shell', {'command': 'echo one'}, 'h1', 'r001', 1)
+    assert started.wait(timeout=5), 'the push should have started'
+    # capture() has already returned while the push is still blocked:
+    prov.capture('run_shell', {'command': 'echo two'}, 'h1', 'r001', 1)
+    release.set()
+    _settle()
+    assert (prov.worktree / 'h1' / 'r001' / '002-run_shell.sh').is_file()
+
+
+def test_a_failing_push_costs_nothing_and_leaves_the_commits(tmp_path, monkeypatch):
+    prov = _recorder(tmp_path)
+    monkeypatch.setattr(prov, 'push', lambda: (_ for _ in ()).throw(RuntimeError('no network')))
+    prov.push_interval = 0.0
+    prov.capture('run_shell', {'command': 'echo one'}, 'h1', 'r001', 1)
+    _settle()
+    assert (prov.worktree / 'h1' / 'r001' / '001-run_shell.sh').is_file()
+
+
+def test_push_disabled_never_pushes(tmp_path, monkeypatch):
+    prov = _recorder(tmp_path)
+    prov.push_enabled = False
+    calls = []
+    monkeypatch.setattr(prov, 'push', lambda: calls.append(1) or True)
+    prov.push_interval = 0.0
+    prov.capture('run_shell', {'command': 'echo one'}, 'h1', 'r001', 1)
+    _settle()
+    assert calls == []
+
+
+def test_close_pushes_once_more(tmp_path, monkeypatch):
+    """The final push. Nothing owns the recorder, so for_campaign registers this with atexit."""
+    prov = _recorder(tmp_path)
+    calls = []
+    monkeypatch.setattr(prov, 'push', lambda: calls.append(1) or True)
+    prov.close()
+    assert calls == [1]
+
+
+def test_for_campaign_registers_the_final_push_with_atexit(tmp_path, monkeypatch):
+    """The link that makes close() reachable at all. Nothing else holds the recorder: build(cfg)
+    creates it and returns the agents, so without this registration close() has no caller -- which
+    is exactly the state two finished campaigns were in."""
+    import atexit as atexit_mod
+
+    registered = []
+    monkeypatch.setattr(atexit_mod, 'register', lambda fn, *a, **k: registered.append(fn) or fn)
+    monkeypatch.setattr(provenance, 'atexit', atexit_mod)
+
+    repo = _repo(tmp_path)
+
+    from types import SimpleNamespace
+    cfg = SimpleNamespace(provenance=SimpleNamespace(
+        repo=str(repo), campaign='c-atexit', branch_prefix='campaign/',
+        remote='origin', push=True, push_interval=42.0))
+
+    prov = for_campaign(cfg)
+    assert prov is not None
+    assert prov.push_interval == 42.0, 'the configured interval must reach the recorder'
+    assert any(getattr(fn, '__self__', None) is prov for fn in registered), \
+        'for_campaign must register this recorder close() with atexit'
