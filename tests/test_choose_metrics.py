@@ -525,3 +525,41 @@ def test_the_adapter_finds_a_part_relative_to_the_skill_not_the_repo():
     """The parts moved once; anchoring on the repo root is what broke when they did."""
     assert spike._SKILL.name == 'choose-metrics'
     assert spike.discrimination.analyse_metric is not None
+
+
+# --- a record arrives from a MODEL, so any level of it can be the wrong shape -----------------
+# A campaign thread died inside check_derivation with `AttributeError: 'str' object has no
+# attribute 'get'`: the tool whose purpose is telling an agent what to fix about its record
+# crashed on the record instead. These pin the shapes that reached it.
+
+@pytest.mark.parametrize('scores', ['high', 0.7, ['relevance'], True])
+def test_scores_that_are_not_an_object_are_reported_not_raised(scores):
+    problems = records.structural_problems(good(scores=scores), HYPOTHESIS)
+    assert any('not an object keyed by axis' in p for p in problems), problems
+    assert any('no score on axis' in p for p in problems), 'the axes are still missing'
+
+
+@pytest.mark.parametrize('bad', ['0.9', 0.9, ['mu'], None])
+def test_one_axis_scored_with_the_wrong_shape_is_reported_by_axis(bad):
+    """A bare number for an axis is the plausible mistake: it looks like a score and carries no
+    basis, so it cannot be audited. It must name the axis, not abort the record."""
+    cand = good(scores={**{a: sc(0.7) for a in records.AXES}, 'relevance': bad})
+    problems = records.structural_problems(cand, HYPOTHESIS)
+    assert any("'relevance'" in p for p in problems), problems
+    assert all("'discrimination'" not in p for p in problems), 'the sound axes stay sound'
+
+
+def test_a_string_score_is_not_read_as_containing_mu_by_substring():
+    """`'mu' not in s` is a SUBSTRING test when s is a string, so 'mu=0.9' would have passed the
+    check and then failed on indexing. The shape guard has to come first."""
+    cand = good(scores={**{a: sc(0.7) for a in records.AXES}, 'relevance': 'mu=0.9'})
+    problems = records.structural_problems(cand, HYPOTHESIS)
+    assert any('not an object with mu' in p for p in problems), problems
+
+
+def test_every_malformed_shape_still_returns_a_list_of_sentences():
+    """The contract check_derivation relies on: problems are reportable text, always."""
+    for scores in ('high', {'relevance': 'x'}, {'relevance': None}, []):
+        problems = records.structural_problems(good(scores=scores), HYPOTHESIS)
+        assert isinstance(problems, list) and problems
+        assert all(isinstance(p, str) and p for p in problems)

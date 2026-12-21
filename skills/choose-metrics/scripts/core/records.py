@@ -104,11 +104,22 @@ def structural_problems(cand: dict, hypothesis: str) -> list[str]:
     if against is not None and against not in AGAINST:
         problems.append(f'against={against!r} is not one of {", ".join(AGAINST)}')
 
+    # A model supplies this record, so every level of it can be the wrong SHAPE, not merely the
+    # wrong value. Reporting that is this function's whole job: a campaign thread died here with
+    # `AttributeError: 'str' object has no attribute 'get'` because `scores` came back as a string,
+    # and the agent got a traceback where it needed a sentence saying what to fix.
     scores = cand.get('scores') or {}
+    if not isinstance(scores, dict):
+        problems.append(f'scores is {type(scores).__name__}, not an object keyed by axis')
+        scores = {}
     for axis in AXES:
         s = scores.get(axis)
         if s is None:
             problems.append(f'no score on axis {axis!r}')
+            continue
+        if not isinstance(s, dict):
+            problems.append(f'score on {axis!r} is {type(s).__name__}, not an object with mu '
+                            'and basis')
             continue
         if 'mu' not in s:
             problems.append(f'score on {axis!r} has no mu')

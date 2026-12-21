@@ -203,7 +203,10 @@ def create_server(artifact_root: str | Path | None = None,
         try:
             report, rc = selection.analyse(hypothesis, candidates, source_cost or {},
                                            list(necessary or []))
-        except (KeyError, TypeError, ValueError) as exc:
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            # AttributeError belongs here because a malformed record reaches `.get` on something
+            # that is not a mapping. Leaving it out let one escape as a traceback and take the
+            # thread with it, which tells the agent nothing it can act on.
             raise ToolError(f'cannot rank these candidates: {type(exc).__name__}: {exc}') from exc
 
         target_dir = _confined(root, run_dir)
