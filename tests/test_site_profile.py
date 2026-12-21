@@ -185,8 +185,21 @@ def test_the_example_campaign_takes_its_account_from_the_site_profile(config_hom
 
 
 def test_committed_examples_hold_no_personal_paths_or_allocations():
+    """COMMITTED, which is what the name says and what rglob did not do.
+
+    A campaign launched from examples/ writes its state and workdir beside the config, and that
+    output is full of absolute /Users paths -- so globbing the directory failed for anyone who had
+    ever run one, on files git ignores and will never publish. A safety test that cries wolf gets
+    muted, so this asks git what is actually tracked."""
+    import subprocess
+
+    tracked = subprocess.run(('git', 'ls-files', '-z', '--', str(EXAMPLES)),
+                             cwd=EXAMPLES.parent, capture_output=True, text=True, check=True)
+    paths = [Path(EXAMPLES.parent / rel) for rel in tracked.stdout.split('\0') if rel]
+    assert paths, 'git listed no tracked files under examples/: the guard would pass vacuously'
+
     offending = [f'{path.relative_to(EXAMPLES)}: {marker}'
-                 for path in EXAMPLES.rglob('*') if path.is_file()
+                 for path in paths if path.is_file()
                  for marker in ('/flare/FRAME-IDP', '/Users/', 'FRAME-IDP', 'deepwing', 'booster', '/e/project1')
                  if marker in path.read_text(errors='ignore')]
     assert offending == []
