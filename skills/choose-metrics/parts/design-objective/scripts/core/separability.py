@@ -158,12 +158,28 @@ def analyse(values: dict[str, list[float]], claim: str,
     return out
 
 
-def reward(result: dict) -> float:
+VERDICT_SCORE = {'answerable': 1.0, 'overlapping': 0.4, 'no_data': 0.0,
+                 'unreachable_window': 0.0, 'inverted': -1.0}
+
+
+def reward(result: dict, samples: int | None = None, budget: int | None = None) -> float:
     """A scalar for a training loop. Deliberately ORDINAL, not a blend: a measurement that cannot
     reach the contrast is worth less than one that reaches it and finds nothing, and an INVERTED
-    result is worth less than no result -- it is confidently wrong, which is the costly kind."""
-    return {'answerable': 1.0, 'overlapping': 0.4, 'no_data': 0.0,
-            'unreachable_window': 0.0, 'inverted': -1.0}.get(result.get('verdict'), 0.0)
+    result is worth less than no result -- it is confidently wrong, which is the costly kind.
+
+    `samples` and `budget` exist because the verdict ALONE is hackable, and was hacked the first
+    time it was asked a question it could not look up. Withhold the onsets and every sampled plan
+    swept the whole 0-200 pA range: coverage is satisfied trivially by measuring everywhere. Those
+    plans cost 42 to 402 simulations and all scored 1.0, the same as a targeted 18-simulation plan
+    that answered the same question. Here that waste is free; in a campaign where one sample is a
+    fold it is the whole budget, so a reward blind to cost teaches a strategy that cannot transfer.
+
+    Efficiency never pays a bonus for frugality -- being under budget is simply correct -- it only
+    discounts overspend, so a measurement cannot buy its way up by sampling less than it needs."""
+    score = VERDICT_SCORE.get(result.get('verdict'), 0.0)
+    if samples is None or budget is None or score <= 0:
+        return score
+    return score * (budget / max(samples, budget))
 
 
 def main(argv=None) -> int:

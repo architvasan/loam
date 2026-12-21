@@ -382,3 +382,39 @@ def test_a_group_with_no_measurements_is_not_silently_an_answer():
     out = separability.analyse({'class_i': GOOD_I}, 'class_i<class_ii', statistic='min')
     assert out['verdict'] == 'no_data'
     assert separability.reward(out) == 0.0
+
+
+def test_the_verdict_alone_pays_brute_force_the_same_as_a_targeted_measurement():
+    """Measured, by withholding the onsets from a real model: every plan it sampled swept the whole
+    0-200 pA range, because measuring everywhere satisfies coverage without reasoning about onset
+    at all. Those plans cost 42-402 simulations; a targeted plan answers the same question in 18."""
+    answered = {'verdict': 'answerable'}
+    assert separability.reward(answered) == separability.reward(answered) == 1.0
+    targeted = separability.reward(answered, samples=18, budget=40)
+    brute = separability.reward(answered, samples=402, budget=40)
+    assert targeted == 1.0
+    assert brute < 0.15, 'sweeping everything must not score like a targeted measurement'
+    assert targeted > brute * 5
+
+
+def test_being_under_budget_earns_no_bonus():
+    """Frugality is correct, not virtuous: a reward that paid for it could be bought by sampling
+    less than the question needs, which is the same failure wearing the opposite coat."""
+    answered = {'verdict': 'answerable'}
+    assert separability.reward(answered, samples=4, budget=40) == 1.0
+    assert separability.reward(answered, samples=40, budget=40) == 1.0
+
+
+def test_cost_cannot_rescue_a_measurement_that_answered_nothing():
+    """An unreachable window scores zero however cheap it was, and an inversion stays negative."""
+    assert separability.reward({'verdict': 'unreachable_window'}, samples=2, budget=40) == 0.0
+    assert separability.reward({'verdict': 'inverted'}, samples=2, budget=40) == -1.0
+
+
+def test_the_cost_term_creates_the_variance_a_group_relative_loop_needs():
+    """The measured plans, scored. Without cost every one of these is 1.0 and the group carries no
+    information about experiment design; with it they separate in the right order."""
+    answered = {'verdict': 'answerable'}
+    scored = [separability.reward(answered, samples=n, budget=40) for n in (18, 42, 82, 402)]
+    assert scored == sorted(scored, reverse=True), 'cheaper correct plans must rank higher'
+    assert len(set(scored)) == 4, 'a group of distinct plans must get distinct rewards'
