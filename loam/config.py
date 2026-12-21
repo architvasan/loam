@@ -508,6 +508,28 @@ class KnowledgeGraphConfig(ConfigModel):
         return path
 
 
+class ProvenanceConfig(ConfigModel):
+    """Where generated code is recorded before it runs. Absent, nothing is captured and a
+    campaign behaves exactly as it did before this existed."""
+
+    repo: Path                      # a clone of the provenance repo; one WORKTREE per campaign
+    campaign: str                   # names the branch, so it is explicit rather than inferred
+    branch_prefix: str = 'campaign/'
+    remote: str = 'origin'
+    push: bool = True               # False captures locally and never reaches the network
+    push_interval: float = 300.0    # seconds between pushes; never on the critical path
+
+    @model_validator(mode='after')
+    def validate_provenance(self) -> ProvenanceConfig:
+        if not self.campaign.strip():
+            raise ValueError('provenance.campaign must name the campaign; it becomes the branch')
+        if '/' in self.campaign or self.campaign.startswith('-'):
+            raise ValueError(f'provenance.campaign is used as a git ref: {self.campaign!r}')
+        if self.push_interval <= 0:
+            raise ValueError('provenance.push_interval must be positive')
+        return self
+
+
 class Config(ConfigModel):
     goal: str                    # path to a markdown goal file, or the goal text itself
     rules: list[Path] = []       # optional campaign rule files, appended to every agent's instructions
@@ -516,6 +538,7 @@ class Config(ConfigModel):
     models: dict[Role, ModelSpec]
     execution: Execution = Execution()
     metrics: MetricsService | None = None   # independent of execution.mode; see MetricsService
+    provenance: ProvenanceConfig | None = None   # absent: nothing is captured
     tournament: TournamentConfig
     rounds: PositiveInt = 1
     workspace_inputs: Path | None = None   # local dir copied into every hypothesis's data/
@@ -623,6 +646,10 @@ def load(path: str | Path) -> Config:
         cfg.execution.hpc.server_script = fix(cfg.execution.hpc.server_script)
         if not cfg.execution.hpc.server_script.is_file():
             raise ValueError(f'execution.hpc.server_script does not exist: {cfg.execution.hpc.server_script}')
+    if cfg.provenance is not None:
+        cfg.provenance.repo = fix(cfg.provenance.repo)
+        if not (cfg.provenance.repo / '.git').exists():
+            raise ValueError(f'provenance.repo is not a git clone: {cfg.provenance.repo}')
     if cfg.metrics is not None:
         if cfg.metrics.artifact_root is not None:
             cfg.metrics.artifact_root = fix(cfg.metrics.artifact_root)

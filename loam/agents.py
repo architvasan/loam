@@ -14,6 +14,7 @@ from . import execution, memory, skills
 from .config import Config, Role
 from .execution import Deps, Resilient
 from .history import bounded_history
+from . import provenance
 from .schemas import Brief, CodeResult, Review, ValidationReport
 
 PROMPTS = Path(__file__).parent / 'prompts'
@@ -83,6 +84,9 @@ def metrics_guidance(metrics) -> str:
 
 def build(cfg: Config) -> Agents:
     agents: Agents  # bound below; `delegate` reaches the code-generator through it
+    # Built once per campaign, not per role: it owns a git worktree. Only the code-generator gets
+    # it, because only the code-generator can run code. None when no provenance is configured.
+    prov = provenance.for_campaign(cfg)
 
     def make(role: Role, output_type, *, tools=(), execution_tools=None, unwrapped=(),
              sees_skills=False, sees_execution=False, metrics_tools=None):
@@ -164,7 +168,7 @@ def build(cfg: Config) -> Agents:
                        metrics_tools=execution.metrics_tools(cfg),
                        unwrapped=[Tool(delegate, name='code_generator')], sees_skills=True, sees_execution=True),
         code_generator=make('code_generator', CodeResult, tools=[read_skill, execution.fetch_url],
-                            execution_tools=execution.execution_tools(cfg, full=True),
+                            execution_tools=execution.execution_tools(cfg, full=True, prov=prov),
                             metrics_tools=execution.metrics_tools(cfg),
                             sees_skills=True, sees_execution=True),
         reviewer=make('reviewer', Review, tools=[read_skill, execution.fetch_url],

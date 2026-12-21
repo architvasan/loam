@@ -96,7 +96,13 @@ class Resilient(WrapperToolset[Deps]):
 @dataclass
 class OwnedMCP(WrapperToolset[Deps]):
     """Confine MCP calls to this hypothesis's workspace, and save a receipt for every batch submitted,
-    so its validator can poll it later, even if the code-generator that submitted it crashed."""
+    so its validator can poll it later, even if the code-generator that submitted it crashed.
+
+    `prov`, when a campaign configures one, records the code of every call that carries any --
+    after the arguments are normalised, so what is stored is what runs, and before the call is
+    forwarded, so the record cannot be written to match a result."""
+
+    prov: object | None = None
 
     async def call_tool(self, name, tool_args, ctx, tool):
         args = dict(tool_args)
@@ -118,6 +124,8 @@ class OwnedMCP(WrapperToolset[Deps]):
                               'hypothesis_id': ctx.deps.ws.hypothesis_id, 'run_id': run_id}
         if name == 'run_code':
             args['workdir'] = ctx.deps.run_dir
+        if self.prov is not None:
+            self.prov.capture(name, args, ctx.deps.ws.hypothesis_id, run_id, ctx.deps.round)
         result = await super().call_tool(name, args, ctx, tool)
         if name == 'run_batch' and isinstance(result, dict) and result.get('batch_id'):
             batch_id = str(result['batch_id'])
@@ -251,7 +259,7 @@ async def prepare_execution_tools(ctx: RunContext[Deps], tools: list[ToolDefinit
     return [replace(tool, sequential=True) if tool.name in SIDE_EFFECTS else tool for tool in tools]
 
 
-def execution_tools(cfg: Config, full: bool) -> AbstractToolset[Deps]:
+def execution_tools(cfg: Config, full: bool, prov: object | None = None) -> AbstractToolset[Deps]:
     """Execution tools for one role: full (code-generator) or read-only (validator, reviewer).
 
     In mcp mode each agent run opens its own connection, so a dropped session fails only the
@@ -263,7 +271,8 @@ def execution_tools(cfg: Config, full: bool) -> AbstractToolset[Deps]:
         allowed = MCP_FULL if full else MCP_READ
         return OwnedMCP(DynamicToolset(lambda ctx: MCPToolset(
             cfg.execution.mcp_url, read_timeout=cfg.timeouts.tool
-        ).filtered(lambda ctx, tool: tool.name in allowed), per_run_step=False)).prepared(prepare_execution_tools)
+        ).filtered(lambda ctx, tool: tool.name in allowed), per_run_step=False),
+            prov=prov).prepared(prepare_execution_tools)
     return FunctionToolset([read_file, list_dir] + ([write_files, run_shell] if full else [])).prepared(prepare_execution_tools)
 
 
