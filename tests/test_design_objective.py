@@ -303,3 +303,82 @@ def test_a_tiny_but_real_signal_is_not_suppressed_as_noise():
 
     assert out['ratio'] is not None
     assert out['ratio'] > 1.0
+
+
+# --- separability: could the measurement have answered the question? -------------------------
+#
+# Every number below was measured by running the neuron-dynamics adapter, not chosen to make a
+# test pass. The failing case is a real code-generator's real sweep from the first local campaign.
+
+separability = _load('core/separability.py')
+
+# The agent swept class I over 45-61 pA when its onset is ~40, and class II over 89-109 pA when
+# its onset is ~89. Both ran; one asked where the answer is not.
+AGENT_I = [10.07, 11.52, 12.71, 13.72, 14.61, 15.40, 16.12, 16.76, 17.35]
+AGENT_I_CURRENTS = [45.0, 47.0, 49.0, 51.0, 53.0, 55.0, 57.0, 59.0, 61.0]
+AGENT_II = [9.09, 10.00, 10.66, 11.20, 11.66, 12.08, 12.48]
+AGENT_II_CURRENTS = [89.0, 91.0, 93.0, 95.0, 97.0, 99.0, 101.0]
+# Sweeps that span each class's own onset. class I reaches 1.06 Hz, the skill's documented value.
+GOOD_I, GOOD_I_CURRENTS = [1.06, 8.94, 10.74], [40.0, 41.0, 42.0]
+GOOD_II, GOOD_II_CURRENTS = [9.09, 9.72, 10.00], [89.0, 90.0, 91.0]
+REGION = {'class_i': (38.0, 42.0), 'class_ii': (87.0, 91.0)}
+
+
+def test_a_sweep_that_never_reaches_onset_cannot_answer_and_scores_zero():
+    """The measured failure. The script ran and the numbers are real; the window is the defect."""
+    out = separability.analyse(
+        {'class_i': AGENT_I, 'class_ii': AGENT_II}, 'class_i<class_ii',
+        {'class_i': AGENT_I_CURRENTS, 'class_ii': AGENT_II_CURRENTS}, REGION, statistic='min')
+    assert out['verdict'] == 'unreachable_window'
+    assert separability.reward(out) == 0.0
+    assert out['coverage']['class_i']['points_in_contrast_region'] == 0
+    assert out['coverage']['class_ii']['points_in_contrast_region'] == 2
+
+
+def test_a_sweep_spanning_each_onset_answers_and_recovers_the_known_rates():
+    out = separability.analyse(
+        {'class_i': GOOD_I, 'class_ii': GOOD_II}, 'class_i<class_ii',
+        {'class_i': GOOD_I_CURRENTS, 'class_ii': GOOD_II_CURRENTS}, REGION, statistic='min')
+    assert out['verdict'] == 'answerable'
+    assert separability.reward(out) == 1.0
+    assert out['statistic_values']['class_i'] == 1.06      # the skill's documented ground truth
+    assert out['gap'] > 7.0
+
+
+def test_comparing_every_sample_misses_an_answer_that_the_statistic_finds():
+    """Why `--statistic` exists. Both sweeps are correct here, yet raw rates overlap, because
+    class I at 42 pA fires as fast as class II at onset. Judged on every sample the measurement
+    looks inconclusive; judged on the lowest sustained rate it is decisive."""
+    args = ({'class_i': GOOD_I, 'class_ii': GOOD_II}, 'class_i<class_ii',
+            {'class_i': GOOD_I_CURRENTS, 'class_ii': GOOD_II_CURRENTS}, REGION)
+    assert separability.analyse(*args, statistic='all')['verdict'] == 'overlapping'
+    assert separability.analyse(*args, statistic='min')['verdict'] == 'answerable'
+
+
+def test_an_inverted_result_is_worth_less_than_no_result():
+    """Confidently wrong is the costly kind, so it scores BELOW an unreachable window."""
+    out = separability.analyse({'class_i': [12.0, 13.0], 'class_ii': [9.0, 10.0]},
+                               'class_i<class_ii', statistic='min')
+    assert out['verdict'] == 'inverted'
+    assert separability.reward(out) == -1.0
+    assert separability.reward(out) < separability.reward({'verdict': 'unreachable_window'})
+
+
+def test_the_contrast_region_is_per_group_because_onsets_differ():
+    """One shared window would ask each class about the other's onset and fail a good measurement."""
+    shared = {'class_i': (38.0, 42.0), 'class_ii': (38.0, 42.0)}
+    out = separability.analyse(
+        {'class_i': GOOD_I, 'class_ii': GOOD_II}, 'class_i<class_ii',
+        {'class_i': GOOD_I_CURRENTS, 'class_ii': GOOD_II_CURRENTS}, shared, statistic='min')
+    assert out['verdict'] == 'unreachable_window'
+
+
+def test_a_claim_must_name_a_direction():
+    with pytest.raises(ValueError):
+        separability.parse_claim('class_i vs class_ii')
+
+
+def test_a_group_with_no_measurements_is_not_silently_an_answer():
+    out = separability.analyse({'class_i': GOOD_I}, 'class_i<class_ii', statistic='min')
+    assert out['verdict'] == 'no_data'
+    assert separability.reward(out) == 0.0
