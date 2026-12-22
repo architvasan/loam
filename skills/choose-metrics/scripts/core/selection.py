@@ -49,14 +49,28 @@ def analyse(hypothesis: str, candidates: list[dict], source_cost: dict | None = 
     """The whole selection. Returns (report, exit code)."""
     source_cost = source_cost or {}
     asked_necessary = set(necessary or [])
+
+    # Separated before anything reads a field. A model that returns a bare metric NAME where a
+    # record belongs used to take the thread down here, on `.get`, one line before the function
+    # whose whole job is to say what is wrong with a record. The agent then saw an
+    # AttributeError about str, which names nothing it can fix.
+    admitted, excluded = [], []
+    well_formed = []
+    for i, c in enumerate(candidates):
+        if isinstance(c, dict):
+            well_formed.append(c)
+        else:
+            excluded.append({'id': f'candidate[{i}]', 'necessary': False,
+                             'problems': [f'not an object with the required fields, but a '
+                                          f'{type(c).__name__}']})
+
     # A record may declare its own necessity; the caller may also name ids. Both are honoured,
     # because the caller knows the hypothesis and the record knows the literature.
-    for c in candidates:
+    for c in well_formed:
         if c.get('necessary'):
             asked_necessary.add(c['id'])
 
-    admitted, excluded = [], []
-    for c in candidates:
+    for c in well_formed:
         problems = records.structural_problems(c, hypothesis)
         if problems:
             excluded.append({'id': c.get('id', '(no id)'), 'problems': problems,

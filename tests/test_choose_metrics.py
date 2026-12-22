@@ -563,3 +563,30 @@ def test_every_malformed_shape_still_returns_a_list_of_sentences():
         problems = records.structural_problems(good(scores=scores), HYPOTHESIS)
         assert isinstance(problems, list) and problems
         assert all(isinstance(p, str) and p for p in problems)
+
+
+def test_a_bare_metric_name_where_a_record_belongs_is_excluded_not_raised():
+    """Measured: a model returned a metric NAME where a record belonged, and `analyse` died on
+    `.get` one line before the function whose whole job is to say what is wrong with a record.
+    The agent saw an AttributeError about str, which names nothing it can act on."""
+    cands = [{'id': 'real', 'citation': 'doi:10.0000/x', 'against': 'experiment',
+              'property': 'the thing measured', 'hypothesis_span': 'a hypothesis',
+              'computed_from': 'sim',
+              'scores': {ax: {'mu': 0.8, 'basis': 'stated'} for ax in records.AXES}},
+             'just_the_name', 42, None]
+    report, _ = selection.analyse('a hypothesis', cands, {}, [])
+    excluded = {e['id']: e['problems'] for e in report['excluded']}
+    assert 'candidate[1]' in excluded
+    assert any('str' in p for p in excluded['candidate[1]'])
+    assert any('int' in p for p in excluded['candidate[2]'])
+    assert any('NoneType' in p for p in excluded['candidate[3]'])
+
+
+def test_a_malformed_candidate_does_not_stop_the_well_formed_ones_being_ranked():
+    """The failure mode worth naming: one bad record in a list of ten costing the whole round."""
+    good = {'id': 'real', 'citation': 'doi:10.0000/x', 'against': 'experiment',
+            'property': 'the thing measured', 'hypothesis_span': 'a hypothesis',
+            'computed_from': 'sim',
+            'scores': {ax: {'mu': 0.8, 'basis': 'stated'} for ax in records.AXES}}
+    report, _ = selection.analyse('a hypothesis', ['garbage', good], {}, [])
+    assert [c['id'] for c in report['selected']] == ['real']
