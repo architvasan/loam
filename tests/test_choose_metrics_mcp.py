@@ -249,3 +249,23 @@ async def test_read_contract_returns_a_broken_contract_with_its_problems_not_an_
     assert data['verified'] is False
     assert any('hash does not match' in p for p in data['problems'])
     assert 'no tool that writes a contract' in data['you_cannot_change_this']
+
+
+def test_the_role_comes_from_the_environment_not_from_a_request(monkeypatch):
+    """The agent must not be able to choose its own role. Reading it from the environment means
+    the decision is made by whoever launches the process, which is the party the separation is
+    meant to protect."""
+    seen = {}
+    monkeypatch.setattr(server_mod, 'create_server',
+                        lambda **kw: seen.update(kw) or _Stub())
+    monkeypatch.setenv('CM_MCP_ROLE', 'validator')
+    server_mod.main()
+    assert seen['role'] == 'validator'
+    monkeypatch.delenv('CM_MCP_ROLE')
+    server_mod.main()
+    assert seen['role'] == 'chooser', 'the default must stay the chooser'
+
+
+class _Stub:
+    def run(self, **kw):
+        return None

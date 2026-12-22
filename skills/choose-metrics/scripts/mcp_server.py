@@ -288,7 +288,12 @@ def create_server(artifact_root: str | Path | None = None,
 
 def main() -> int:
     transport = os.environ.get('CM_MCP_TRANSPORT', 'stdio')
-    server = create_server()
+    # The role is read from the ENVIRONMENT, not from a request, because the point of the split
+    # is that the agent cannot choose it. Two processes, two values, two toolsets; a campaign
+    # that wants the separation launches both and hands each agent one address. Default
+    # 'chooser', so an existing single-server deployment is unchanged.
+    role = os.environ.get('CM_MCP_ROLE', 'chooser')
+    server = create_server(role=role)
     options = {}
     if transport != 'stdio':
         options = {'host': os.environ.get('CM_MCP_HOST', '127.0.0.1'),
