@@ -318,7 +318,9 @@ AGENT_I = [10.07, 11.52, 12.71, 13.72, 14.61, 15.40, 16.12, 16.76, 17.35]
 AGENT_I_CURRENTS = [45.0, 47.0, 49.0, 51.0, 53.0, 55.0, 57.0, 59.0, 61.0]
 AGENT_II = [9.09, 10.00, 10.66, 11.20, 11.66, 12.08, 12.48]
 AGENT_II_CURRENTS = [89.0, 91.0, 93.0, 95.0, 97.0, 99.0, 101.0]
-# Sweeps that span each class's own onset. class I reaches 1.06 Hz, the skill's documented value.
+# Sweeps that span each class's own onset. These rates are ILLUSTRATIVE input to the grader,
+# not the simulator's output: what is under test here is the grading logic, which must not
+# depend on the particular numbers. The real measured floors are 5.11 and 9.23 Hz.
 GOOD_I, GOOD_I_CURRENTS = [1.06, 8.94, 10.74], [40.0, 41.0, 42.0]
 GOOD_II, GOOD_II_CURRENTS = [9.09, 9.72, 10.00], [89.0, 90.0, 91.0]
 REGION = {'class_i': (38.0, 42.0), 'class_ii': (87.0, 91.0)}
@@ -341,7 +343,7 @@ def test_a_sweep_spanning_each_onset_answers_and_recovers_the_known_rates():
         {'class_i': GOOD_I_CURRENTS, 'class_ii': GOOD_II_CURRENTS}, REGION, statistic='min')
     assert out['verdict'] == 'answerable'
     assert separability.reward(out) == 1.0
-    assert out['statistic_values']['class_i'] == 1.06      # the skill's documented ground truth
+    assert out['statistic_values']['class_i'] == 1.06      # the fixture's own value, echoed back
     assert out['gap'] > 7.0
 
 

@@ -173,9 +173,18 @@ def test_the_ablated_prompt_does_not_leak_the_onsets_it_withholds():
 
 
 def test_the_given_prompt_does_carry_the_onsets():
-    """Its counterpart: the control has to actually be a control."""
+    """Its counterpart: the control has to actually be a control.
+
+    The figures are pinned, not only the onsets. A prompt stating a rate the agent CANNOT
+    observe with the tool it is handed is a false premise rather than a hint. This said
+    1.06 Hz for class I until 2026-12-22 -- spikes divided by the window over a 2000 ms
+    run, which at onset is two spikes in two seconds: a latency, not a rate. Every plan
+    built on it was reasoning about a quantity that does not exist.
+    """
     runner = rollout.load_runner(str(ADAPTERS / 'neuron_excitability.py'))
-    assert 'I~40' in runner.PROMPT and 'I~89' in runner.PROMPT
+    assert 'I=41' in runner.PROMPT and 'I=89' in runner.PROMPT
+    assert '5.11 Hz' in runner.PROMPT and '9.23 Hz' in runner.PROMPT
+    assert '1.06' not in runner.PROMPT, 'the unobservable figure is back'
 
 
 def test_the_neuron_adapter_counts_a_sweep_the_way_the_simulator_runs_it():

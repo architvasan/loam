@@ -66,7 +66,19 @@ def test_a_sweep_example_spans_its_onset():
 
 
 def test_the_documented_onsets_match_the_table_in_the_file():
-    """If the table is ever corrected, this test's own constants must be corrected with it."""
+    """If the table is ever corrected, this test's own constants must be corrected with
+    it -- which is how the 2026-12-22 correction was caught rather than half-applied.
+
+    The RATES are pinned alongside the onsets now, because the onsets were never the part
+    that was wrong. The table said class_i first reaches 1.06 Hz, a figure obtained by
+    dividing spikes by the window: at onset that is two spikes in two seconds, which is a
+    latency and not a rate, and the tool does not report it as a sustained rate at all.
+    A documented value no agent can observe is a false premise, and three other files
+    had copied it.
+    """
     text = SKILL.read_text()
-    assert 'onset at I≈40' in text, 'class_i onset no longer documented as 40'
-    assert 'onset at I≈89' in text, 'class_ii onset no longer documented as 89'
+    assert 'onset at I=41' in text, 'class_i onset no longer documented as 41'
+    assert 'onset at I=89' in text, 'class_ii onset no longer documented as 89'
+    assert '**5.11 Hz**' in text, 'class_i lowest sustained rate no longer documented'
+    assert '**9.23 Hz**' in text, 'class_ii lowest sustained rate no longer documented'
+    assert '1.06 Hz** |' not in text, 'the unobservable figure is back in the table'

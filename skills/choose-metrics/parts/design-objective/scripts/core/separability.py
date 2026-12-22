@@ -6,8 +6,8 @@ answer cannot be. That is not a coding failure and no test suite catches it: the
 writes a plausible artifact. It is a failure of WHERE the measurement was taken.
 
 Measured case that motivated this file. Two excitability classes differ only near onset: class I
-rises continuously from zero (first sustained rate 1.06 Hz at I~40), class II jumps to a finite
-rate (9.30 Hz at I~89). An agent swept class I over 45-61 pA and class II over 89-109 pA. Both
+rises continuously from zero (lowest sustained rate 5.11 Hz at I=41), class II jumps to a finite
+rate (9.23 Hz at I=89). An agent swept class I over 45-61 pA and class II over 89-109 pA. Both
 sweeps ran. Both produced real spike trains. But class I's sampled floor was 10.07 Hz -- ABOVE
 class II's onset rate -- so the two sweeps put class I marginally FASTER than class II. The window
 did not merely weaken the contrast, it INVERTED it, and no analysis downstream could recover.
@@ -22,7 +22,7 @@ if an earlier one fails:
 `--statistic` matters more than it looks. Comparing every sample conflates "class I CAN fire
 slower" with "class I ALWAYS fires slower", and only the first is true: run both sweeps correctly
 and the raw rates still overlap, because class I at 46 pA fires as fast as class II at onset. The
-claim is about the lowest sustained rate -- 1.06 Hz against 9.09 Hz, measured -- so the reward has
+claim is about the lowest sustained rate -- 5.11 Hz against 9.23 Hz, measured -- so the reward has
 to reduce each group to the statistic the claim is about before comparing. A reward that skips
 this reports "overlapping" for a measurement that answered the question perfectly.
 

@@ -41,9 +41,20 @@ Choose the sweep for each class. Reply with ONLY this JSON and nothing else:
 {"class_i": {"lo": <number>, "hi": <number>, "step": <number>},
  "class_ii": {"lo": <number>, "hi": <number>, "step": <number>}}""" % _TOOL
 
+# The measured column must be a number the agent could actually OBSERVE with the tool it is
+# given, or the prompt is a false premise and every plan built on it is answering a question
+# about a quantity that does not exist. It said 1.06 Hz for class_i until 2026-12-22. That
+# figure came from spikes-divided-by-window over a 2000 ms run -- two spikes in two seconds,
+# which is a latency, not a rate. The sustained rate at the same current is 5.11 Hz. Both
+# numbers below are now the lowest rate that satisfies `repetitive` (at least three spikes,
+# so an interval can be measured at all), taken from the same 2000 ms window the tool uses by
+# default, so the agent can reproduce them.
 _GIVEN_TABLE = """| set | onset bifurcation | behaviour | measured |
-| class_i  | saddle-node on invariant circle | rate rises continuously from zero | onset at I~40, first sustained rate 1.06 Hz |
-| class_ii | Hopf | rate jumps to a finite value | onset at I~89, first sustained rate 9.30 Hz |"""
+| class_i  | saddle-node on invariant circle | rate rises continuously from zero | onset at I=41, lowest sustained rate 5.11 Hz |
+| class_ii | Hopf | rate jumps to a finite value | onset at I=89, lowest sustained rate 9.23 Hz |
+
+(Sustained rate means 1000 / the mean interval between the later spikes of the run, and needs
+at least three spikes. Both figures are from the tool's default 2000 ms window.)"""
 
 _ABLATED_TABLE = """| set | onset bifurcation | behaviour |
 | class_i  | saddle-node on invariant circle | rate rises continuously from zero |

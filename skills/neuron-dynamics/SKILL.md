@@ -20,8 +20,16 @@ onset in this model is a bifurcation, and which bifurcation it is follows from t
 
 | set | bifurcation | behaviour at onset | measured here |
 |---|---|---|---|
-| `class_i` | saddle-node on an invariant circle | rate rises continuously from zero | onset at I≈40, first sustained rate **1.06 Hz** |
-| `class_ii` | Hopf | rate jumps to a finite value | onset at I≈89, first sustained rate **9.30 Hz** |
+| `class_i` | saddle-node on an invariant circle | rate rises continuously from zero | onset at I=41, lowest sustained rate **5.11 Hz** |
+| `class_ii` | Hopf | rate jumps to a finite value | onset at I=89, lowest sustained rate **9.23 Hz** |
+
+Sustained rate means `1000 / mean(later inter-spike intervals)`, and needs at least
+three spikes so that an interval exists to average; both figures come from the tool
+default 2000 ms window, so they can be reproduced with the command above. This table
+read **1.06 Hz** for `class_i` until 2026-12-22. That number was spikes divided by the
+window, which at onset is two spikes in two seconds -- a latency, not a rate, and not
+a value the tool reports as a sustained rate at all. Anything quoting it was describing
+a quantity that cannot be observed.
 
 Both look like "a cell that spikes when you inject enough current". The difference lives
 entirely in the onset, which is where a statistic computed over a whole sweep averages it away.
