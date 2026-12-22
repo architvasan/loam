@@ -56,6 +56,8 @@ def _load(name: str, relpath: str):
 
 records = _load('records', 'core/records.py')
 selection = _load('selection', 'core/selection.py')
+contract = _load('contract', 'core/contract.py')
+ledger = _load('ledger', 'core/ledger.py')
 
 
 def _instructions() -> str:
@@ -129,9 +131,28 @@ def _library_reader(library_root: str | Path | None) -> Path | None:
     return reader if reader.is_file() else None
 
 
+ROLES = ('chooser', 'validator')
+
+
 def create_server(artifact_root: str | Path | None = None,
-                  library_root: str | Path | None = None) -> FastMCP:
-    """Build the server. A factory, so a test can hold one in memory with no socket."""
+                  library_root: str | Path | None = None,
+                  role: str = 'chooser') -> FastMCP:
+    """Build the server. A factory, so a test can hold one in memory with no socket.
+
+    `role` decides which tools exist, and that is the whole of the enforcement. A contract's
+    digest makes an edit detectable; it cannot stop one, because anything that can write the
+    file can recompute the digest. What actually prevents a validator from choosing its own
+    reward is that the validator's server never registers the tool that writes contracts, so
+    there is no call it can make. A role passed as an argument to a shared tool would not do:
+    the agent supplies the argument.
+
+      chooser    search_literature, check_derivation, rank_metrics -- selects the metric set
+                 and puts a contract in force.
+      validator  read_contract only. It can see exactly what it is being judged against and
+                 cannot author or alter it.
+    """
+    if role not in ROLES:
+        raise ValueError(f'role must be one of {", ".join(ROLES)}, not {role!r}')
     root = Path(artifact_root or os.environ.get('CM_ARTIFACT_ROOT') or Path.cwd())
     root.mkdir(parents=True, exist_ok=True)
     reader = _library_reader(library_root)
@@ -221,11 +242,46 @@ def create_server(artifact_root: str | Path | None = None,
                 'set': report['set'], 'caveats': report['caveats'],
                 'cite_this_path_in_any_claim_about_these_metrics': str(path)}
 
-    server = FastMCP(name='choose-metrics', instructions=_instructions(),
+    def read_contract(path: str) -> dict:
+        """Read the reward this workflow is being judged against. READ ONLY, by construction.
+
+        Returns the contract, whether it still matches the selection it descends from, and the
+        history of every reward that has been in force. A contract that does not verify is
+        returned WITH its problems rather than withheld: a validator that cannot see the broken
+        contract cannot report that it is broken.
+        """
+        target = _confined(root, path)
+        if not target.exists():
+            raise ToolError(f'no contract at {path}')
+        try:
+            doc = json.loads(target.read_text())
+        except json.JSONDecodeError as exc:
+            raise ToolError(f'{path} is not readable JSON: {exc}') from None
+        artifact = (doc.get('derived_from') or {}).get('artifact')
+        problems = contract.verify(doc, artifact if artifact and Path(artifact).exists()
+                                   else None)
+        chain = root / 'contract-ledger.jsonl'
+        return {'contract': doc, 'verified': not problems, 'problems': problems,
+                'objective': doc.get('objective'), 'prior': doc.get('prior'),
+                'budget': doc.get('budget'),
+                'metrics': [m.get('id') for m in doc.get('metrics') or []
+                            if isinstance(m, dict)],
+                'history': ledger.switches(chain) if chain.exists() else [],
+                'chain_intact': not ledger.verify(chain) if chain.exists() else None,
+                'you_cannot_change_this': 'this server exposes no tool that writes a contract'}
+
+    server = FastMCP(name=f'choose-metrics-{role}', instructions=_instructions(),
                      on_duplicate='replace')
-    # search_literature only when a library is really there. Declaring a tool that always fails
-    # costs a weak model a whole round to discover, and teaches it to distrust the others.
-    for fn in ([search_literature] if reader else []) + [check_derivation, rank_metrics]:
+    if role == 'validator':
+        tools = [read_contract]
+    else:
+        # search_literature only when a library is really there. Declaring a tool that always
+        # fails costs a weak model a whole round to discover, and teaches it to distrust the
+        # others.
+        # read_contract is deliberately NOT here. The chooser writes contracts; separation of
+        # duties is cheapest to reason about when neither side holds the other's tool.
+        tools = ([search_literature] if reader else []) + [check_derivation, rank_metrics]
+    for fn in tools:
         _add_tolerant(server, fn)
     return server
 

@@ -196,3 +196,56 @@ async def test_a_candidate_that_is_not_an_object_does_not_crash_the_tool(server)
     out = await _call(server, 'check_derivation',
                       {'hypothesis': HYPOTHESIS, 'candidates': ['oops', 42]})
     assert set(out['problems']) == {'candidate[0]', 'candidate[1]'}
+
+
+# ------------------------------------------------- role-scoped toolsets: prevention, not detection
+
+@pytest.mark.anyio
+async def test_a_validator_server_has_no_tool_that_writes_a_contract(tmp_path):
+    """The whole enforcement. A digest makes an edit detectable; it cannot stop one, because
+    anything that can write the file can recompute the digest. What stops a validator choosing
+    its own reward is that the tool does not exist on its server."""
+    server = server_mod.create_server(artifact_root=tmp_path, role='validator')
+    async with fastmcp.Client(server) as client:
+        names = {t.name for t in await client.list_tools()}
+    assert 'read_contract' in names
+    for forbidden in ('rank_metrics', 'check_derivation', 'search_literature'):
+        assert forbidden not in names, f'the validator can still call {forbidden}'
+
+
+@pytest.mark.anyio
+async def test_the_chooser_server_keeps_every_tool_it_had(tmp_path):
+    server = server_mod.create_server(artifact_root=tmp_path, role='chooser')
+    async with fastmcp.Client(server) as client:
+        names = {t.name for t in await client.list_tools()}
+    assert {'rank_metrics', 'check_derivation'} <= names
+    assert 'read_contract' not in names
+
+
+@pytest.mark.anyio
+async def test_the_default_role_is_the_chooser_so_existing_configs_do_not_change_behaviour(
+        tmp_path):
+    async with fastmcp.Client(server_mod.create_server(artifact_root=tmp_path)) as c:
+        a = {t.name for t in await c.list_tools()}
+    async with fastmcp.Client(
+            server_mod.create_server(artifact_root=tmp_path, role='chooser')) as c:
+        b = {t.name for t in await c.list_tools()}
+    assert a == b
+
+
+def test_an_unknown_role_is_refused_by_name(tmp_path):
+    with pytest.raises(ValueError, match='role must be one of'):
+        server_mod.create_server(artifact_root=tmp_path, role='reasoner')
+
+
+@pytest.mark.anyio
+async def test_read_contract_returns_a_broken_contract_with_its_problems_not_an_error(tmp_path):
+    """A validator that cannot see the broken contract cannot report that it is broken."""
+    (tmp_path / 'c.json').write_text(json.dumps(
+        {'contract_version': 1, 'objective': 'separability', 'metrics': [{'id': 'a'}],
+         'hash': 'wrong'}))
+    server = server_mod.create_server(artifact_root=tmp_path, role='validator')
+    data = await _call(server, 'read_contract', {'path': 'c.json'})
+    assert data['verified'] is False
+    assert any('hash does not match' in p for p in data['problems'])
+    assert 'no tool that writes a contract' in data['you_cannot_change_this']
